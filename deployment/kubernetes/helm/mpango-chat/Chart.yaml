@@ -1,0 +1,15 @@
+apiVersion: v2
+name: mpango-chat
+description: A Helm chart for MPANGO Chat SDK
+version: 0.1.0
+type: application
+appVersion: "1.0.0"
+dependencies:
+  - name: mongodb
+    version: "13.x.x"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: mongodb.enabled
+  - name: redis
+    version: "17.x.x"
+    repository: "https://charts.bitnami.com/bitnami"
+    condition: redis.enabled

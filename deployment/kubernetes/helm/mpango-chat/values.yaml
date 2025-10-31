@@ -1,0 +1,118 @@
+# 默认配置值
+# 可以通过 helm install -f values-override.yaml 覆盖这些值
+
+# 全局配置
+global:
+  namespace: "mpango-chat"
+
+# API服务配置
+api:
+  enabled: true
+  replicas: 2
+  image:
+    repository: "ghcr.io/your-username/mpango-api"
+    tag: "latest"
+    pullPolicy: "IfNotPresent"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+  env:
+    nodeEnv: "production"
+    logLevel: "info"
+
+# WebSocket服务配置
+websocket:
+  enabled: true
+  replicas: 3
+  image:
+    repository: "ghcr.io/your-username/mpango-websocket"
+    tag: "latest"
+    pullPolicy: "IfNotPresent"
+  resources:
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+    requests:
+      cpu: "200m"
+      memory: "256Mi"
+  env:
+    nodeEnv: "production"
+    logLevel: "info"
+
+# 管理后台配置
+adminPanel:
+  enabled: true
+  replicas: 2
+  image:
+    repository: "ghcr.io/your-username/mpango-admin-panel"
+    tag: "latest"
+    pullPolicy: "IfNotPresent"
+  resources:
+    limits:
+      cpu: "200m"
+      memory: "256Mi"
+    requests:
+      cpu: "100m"
+      memory: "128Mi"
+
+# MongoDB配置
+mongodb:
+  enabled: true
+  auth:
+    enabled: true
+    username: "mpango"
+    password: "changeme-in-production"
+    database: "mpango-chat"
+  persistence:
+    enabled: true
+    size: "10Gi"
+
+# Redis配置
+redis:
+  enabled: true
+  auth:
+    enabled: true
+    password: "changeme-in-production"
+  master:
+    resources:
+      limits:
+        cpu: "500m"
+        memory: "1Gi"
+      requests:
+        cpu: "200m"
+        memory: "512Mi"
+
+# 自动扩缩容配置
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# 持久化存储配置
+persistence:
+  enabled: true
+  storageClassName: "standard"
+
+# 服务暴露配置
+service:
+  type: "LoadBalancer"
+  port: 80
+  nodePort: null
+
+# 网络策略配置
+networkPolicy:
+  enabled: false
+
+# 监控配置
+monitoring:
+  enabled: false
+  prometheus:
+    enabled: false
+  grafana:
+    enabled: false

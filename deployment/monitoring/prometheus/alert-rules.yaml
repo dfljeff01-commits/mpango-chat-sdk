@@ -1,0 +1,82 @@
+groups:
+- name: mpango-alerts
+  rules:
+  # 实例状态告警
+  - alert: InstanceDown
+    expr: up == 0
+    for: 5m
+    labels:
+      severity: critical
+    annotations:
+      summary: "实例宕机 ({{ $labels.instance }})"
+      description: "实例 {{ $labels.instance }} 已经宕机超过5分钟"
+
+  # CPU使用率告警
+  - alert: HighCPULoad
+    expr: 100 - (avg by(instance) (irate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 85
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "高CPU使用率 ({{ $labels.instance }})"
+      description: "实例 {{ $labels.instance }} CPU使用率超过85%持续5分钟"
+
+  # 内存使用率告警
+  - alert: HighMemoryUsage
+    expr: (node_memory_MemTotal_bytes - node_memory_MemAvailable_bytes) / node_memory_MemTotal_bytes * 100 > 85
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "高内存使用率 ({{ $labels.instance }})"
+      description: "实例 {{ $labels.instance }} 内存使用率超过85%持续5分钟"
+
+  # API响应时间告警
+  - alert: HighAPIResponseTime
+    expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job="mpango-api"}[5m])) by (le)) > 1
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "API响应时间过长"
+      description: "MPANGO API 95%请求响应时间超过1秒持续5分钟"
+
+  # API错误率告警
+  - alert: HighAPIErrorRate
+    expr: sum(rate(http_requests_total{job="mpango-api", status=~"5.."}[5m])) / sum(rate(http_requests_total{job="mpango-api"}[5m])) * 100 > 5
+    for: 2m
+    labels:
+      severity: critical
+    annotations:
+      summary: "API错误率过高"
+      description: "MPANGO API 错误率超过5%持续2分钟"
+
+  # WebSocket连接数告警
+  - alert: LowWebSocketConnections
+    expr: sum(websocket_connections_total) < 1
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "WebSocket连接数过低"
+      description: "WebSocket连接数低于预期持续5分钟"
+
+  # 数据库连接数告警
+  - alert: HighDBConnections
+    expr: mongodb_connections_current > 500
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "数据库连接数过高"
+      description: "MongoDB当前连接数超过500持续5分钟"
+
+  # Redis内存使用率告警
+  - alert: HighRedisMemoryUsage
+    expr: redis_memory_used_bytes / redis_memory_max_bytes * 100 > 80
+    for: 5m
+    labels:
+      severity: warning
+    annotations:
+      summary: "Redis内存使用率过高"
+      description: "Redis内存使用率超过80%持续5分钟"

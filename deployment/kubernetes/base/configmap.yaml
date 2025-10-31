@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mpango-config
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  MONGODB_URI: "mongodb://mongodb:27017/mpango-chat"
+  REDIS_URL: "redis://redis:6379"
+  SOCKET_IO_URL: "http://websocket:4000"
+  API_BASE_URL: "http://api:3000/api"

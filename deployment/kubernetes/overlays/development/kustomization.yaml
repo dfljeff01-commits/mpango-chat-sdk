@@ -1,0 +1,24 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+patchesStrategicMerge:
+  - api-patch.yaml
+  - websocket-patch.yaml
+
+configMapGenerator:
+- name: mpango-config
+  behavior: merge
+  literals:
+  - NODE_ENV=development
+  - LOG_LEVEL=debug
+
+replicas:
+- name: mpango-api
+  count: 1
+- name: mpango-websocket
+  count: 1
+- name: mpango-admin-panel
+  count: 1

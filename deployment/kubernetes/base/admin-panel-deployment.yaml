@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mpango-admin-panel
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: mpango-admin-panel
+  template:
+    metadata:
+      labels:
+        app: mpango-admin-panel
+    spec:
+      containers:
+      - name: mpango-admin-panel
+        image: ghcr.io/your-username/mpango-admin-panel:latest
+        ports:
+        - containerPort: 80
+        resources:
+          limits:
+            cpu: "200m"
+            memory: "256Mi"
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+        readinessProbe:
+          httpGet:
+            path: /
+            port: 80
+          initialDelaySeconds: 5
+          periodSeconds: 5

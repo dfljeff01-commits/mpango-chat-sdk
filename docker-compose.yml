@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  # API服务
+  api:
+    build:
+      context: ./api
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongodb:27017/mpango-chat
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=your-jwt-secret-key
+      - SOCKET_IO_URL=http://websocket:4000
+    volumes:
+      - ./api:/app
+      - /app/node_modules
+    depends_on:
+      - mongodb
+      - redis
+    networks:
+      - mpango-network
+
+  # WebSocket服务
+  websocket:
+    build:
+      context: ./websocket
+      dockerfile: Dockerfile
+    ports:
+      - "4000:4000"
+    environment:
+      - NODE_ENV=development
+      - PORT=4000
+      - REDIS_URL=redis://redis:6379
+      - JWT_SECRET=your-jwt-secret-key
+    volumes:
+      - ./websocket:/app
+      - /app/node_modules
+    depends_on:
+      - redis
+    networks:
+      - mpango-network
+
+  # MongoDB数据库
+  mongodb:
+    image: mongo:6.0
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb-data:/data/db
+    networks:
+      - mpango-network
+
+  # Redis缓存
+  redis:
+    image: redis:7.0
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    networks:
+      - mpango-network
+
+  # 管理后台
+  admin-panel:
+    build:
+      context: ./admin-panel
+      dockerfile: Dockerfile
+    ports:
+      - "5000:80"
+    depends_on:
+      - api
+    networks:
+      - mpango-network
+
+# 持久化卷
+volumes:
+  mongodb-data:
+  redis-data:
+
+# 网络配置
+networks:
+  mpango-network:
+    driver: bridge

@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mpango-websocket
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: mpango-websocket
+  template:
+    metadata:
+      labels:
+        app: mpango-websocket
+    spec:
+      containers:
+      - name: mpango-websocket
+        image: ghcr.io/your-username/mpango-websocket:latest
+        ports:
+        - containerPort: 4000
+        envFrom:
+        - configMapRef:
+            name: mpango-config
+        - secretRef:
+            name: mpango-secrets
+        resources:
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+          requests:
+            cpu: "200m"
+            memory: "256Mi"
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 4000
+          initialDelaySeconds: 10
+          periodSeconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 4000
+          initialDelaySeconds: 30
+          periodSeconds: 15
