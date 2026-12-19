@@ -1,0 +1,177 @@
+(() => {
+  "use strict";
+  const script = document.currentScript;
+  if (!script || !script.src) return;
+
+  const origin = new URL(script.src).origin;
+  const current = window.MpangoChat;
+  if (current !== undefined) {
+    if (current?.version === "1.1.0" && current?.source === origin) current.init();
+    return;
+  }
+
+  const id = script.dataset.appId;
+  if (id !== "public_demo" || !["http:", "https:"].includes(location.protocol) ||
+      origin === location.origin || !/^https?:\/\//.test(origin) ||
+      !Element.prototype.attachShadow) return;
+
+  let instance;
+  const protocol = "mpango-chat/v1";
+  const src = new URL("/v1/frame.html", origin);
+  src.searchParams.set("appId", id);
+  src.searchParams.set("parentOrigin", location.origin);
+
+  function element(name, className, label) {
+    const node = document.createElement(name);
+    if (className) node.className = className;
+    if (label) node.textContent = label;
+    return node;
+  }
+
+  function init() {
+    if (instance) return;
+    const controller = new AbortController();
+    instance = { controller, dispose: () => {} };
+    const owner = instance;
+
+    const mount = () => {
+      if (instance !== owner) return;
+      const { signal } = controller;
+      const host = element("mpango-chat-host");
+      // Keep the container inert even if the shell stylesheet never loads.
+      host.style.setProperty("display", "none", "important");
+      const root = host.attachShadow({ mode: "open" });
+      const css = element("link");
+      css.rel = "stylesheet";
+      css.href = new URL("/v1/shell.css", origin).href;
+
+      const fallback = element("button", "retry", "Chat unavailable · Retry");
+      fallback.type = "button";
+      fallback.hidden = true;
+      fallback.setAttribute("aria-label", "Chat unavailable. Retry chat");
+      const status = element("span", "sr-only");
+      status.setAttribute("role", "status");
+      root.append(css, fallback, status);
+
+      let frame, interval, cssTimer, lastSeen, pendingFocus = false, ready = false;
+      function clearFrame() {
+        window.clearInterval(interval);
+        frame?.remove();
+        frame = undefined;
+        pendingFocus = false;
+        ready = false;
+      }
+
+      function mayReturnFocus() {
+        const focused = document.activeElement;
+        return pendingFocus && document.hasFocus() &&
+          (focused === host || focused === document.body || focused === document.documentElement);
+      }
+
+      function showFallback() {
+        const focused = root.activeElement === frame || root.activeElement === fallback || mayReturnFocus();
+        clearFrame();
+        fallback.hidden = false;
+        status.textContent = "Chat unavailable. The rest of the website is still available.";
+        if (focused) fallback.focus();
+      }
+
+      function post(type) {
+        frame?.contentWindow?.postMessage({ protocol, type }, origin);
+      }
+
+      function connect(restoreFocus = false) {
+        clearFrame();
+        pendingFocus = restoreFocus;
+        fallback.hidden = true;
+        status.textContent = "";
+        frame = element("iframe", "frame");
+        frame.title = "MPANGO CHAT support";
+        frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
+        frame.referrerPolicy = "origin";
+        frame.src = src.href;
+        // Visibility (not display) lets the initial frame finish loading.
+        frame.setAttribute("data-state", "loading");
+        frame.addEventListener("load", () => {
+          if (!frame) return;
+          ready = false;
+          frame.dataset.state = "loading";
+          lastSeen = Date.now();
+          post("ping");
+        }, { signal });
+        root.append(frame);
+        lastSeen = Date.now();
+        interval = window.setInterval(() => {
+          if (document.hidden) {
+            lastSeen = Date.now();
+            return;
+          }
+          if (Date.now() - lastSeen > (ready ? 9000 : 4500)) return showFallback();
+          post("ping");
+        }, 1000);
+      }
+
+      window.addEventListener("message", (event) => {
+        if (!frame || event.origin !== origin || event.source !== frame.contentWindow) return;
+        const data = event.data;
+        if (!data || typeof data !== "object" || data.protocol !== protocol) return;
+        if (data.type === "ready" || data.type === "pong") {
+          lastSeen = Date.now();
+          if (!ready && data.type === "ready") {
+            frame.dataset.state = "closed";
+            ready = true;
+            const restore = mayReturnFocus();
+            pendingFocus = false;
+            if (restore) {
+              frame.focus({ preventScroll: true });
+              post("focus-launcher");
+            }
+          }
+        } else if (ready && (data.type === "open" || data.type === "close")) {
+          frame.dataset.state = data.type === "open" ? "open" : "closed";
+        }
+      }, { signal });
+      document.addEventListener("visibilitychange", () => {
+        lastSeen = Date.now();
+        if (!document.hidden) post("ping");
+      }, { signal });
+      // A retry can finish after the visitor resumes work on the host page.
+      document.addEventListener("pointerdown", (event) => {
+        if (event.target !== host) pendingFocus = false;
+      }, { capture: true, signal });
+      document.addEventListener("focusin", (event) => {
+        if (event.target !== host && event.target !== document.body &&
+            event.target !== document.documentElement) pendingFocus = false;
+      }, { capture: true, signal });
+      fallback.addEventListener("click", () => connect(root.activeElement === fallback), { signal });
+      css.addEventListener("load", () => {
+        window.clearTimeout(cssTimer);
+        if (instance !== owner) return;
+        host.style.removeProperty("display");
+        connect();
+      }, { signal, once: true });
+      css.addEventListener("error", destroy, { signal, once: true });
+      owner.dispose = () => {
+        clearFrame();
+        window.clearTimeout(cssTimer);
+        host.remove();
+      };
+      document.body.append(host);
+      cssTimer = window.setTimeout(destroy, 6000);
+    };
+
+    if (document.body) mount();
+    else document.addEventListener("DOMContentLoaded", mount, { once: true, signal: controller.signal });
+  }
+
+  function destroy() {
+    if (!instance) return;
+    const old = instance;
+    instance = undefined;
+    old.controller.abort();
+    old.dispose();
+  }
+
+  window.MpangoChat = Object.freeze({ version: "1.1.0", source: origin, init, destroy });
+  init();
+})();

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harbour Supply · Embedded support demo</title>
+<link rel="stylesheet" href="/host.css">
+</head>
+<body>
+<header class="site-header">
+  <div class="site-header-inner"><a href="/" class="wordmark" aria-label="Harbour Supply home"><span aria-hidden="true">H</span> Harbour Supply</a><span class="test-mark">FICTIONAL HOST</span></div>
+</header>
+<main>
+  <div class="eyebrow"><span></span> INDEPENDENT HOST PAGE</div>
+  <h1>Good stock.<br><em>Better starts.</em></h1>
+  <p class="intro">A fictional wholesale storefront for testing one-script support. The catalogue request below belongs to this site, not to the chat widget.</p>
+  <div class="layout">
+    <section class="card" aria-labelledby="request-title">
+      <div class="card-kicker">01 / HOST FORM</div>
+      <h2 id="request-title">Request a catalogue</h2>
+      <form action="/request-received.html" method="get">
+        <label for="shop">Shop name <span>(use a fictional name)</span></label>
+        <input id="shop" name="shop" required maxlength="80" placeholder="e.g. Harbour Corner Shop">
+        <button type="submit">Request catalogue <b aria-hidden="true">↗</b></button>
+      </form>
+    </section>
+    <aside class="info" aria-label="Demo scope">
+      <div class="card-kicker">02 / WHAT TO TRY</div>
+      <h2>Test both paths.</h2>
+      <p>Open chat in the corner. Then submit this form with or without the widget. It should behave the same.</p>
+      <a href="/contact.html">Normal contact page →</a>
+    </aside>
+  </div>
+</main>
+<footer>HARBOUR SUPPLY / LOCAL TEST EXPERIENCE</footer>
+<script async src="http://127.0.0.1:4174/v1/widget.js" data-app-id="public_demo"></script>
+</body>
+</html>
