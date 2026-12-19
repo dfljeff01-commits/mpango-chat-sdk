@@ -1,0 +1,34 @@
+* { box-sizing:border-box; }
+:root { color-scheme:light; color:#281b39; background:#f6f0fa; font:16px Georgia,serif; }
+body { margin:0; min-height:100vh; }
+.site-header { border-bottom:1px solid #d9c9e3; background:#f1e8f7; }
+.site-header-inner { max-width:1120px; padding:18px 36px; margin:auto; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+a { color:#572779; text-decoration-thickness:1.5px; text-underline-offset:4px; }
+.wordmark { font-size:22px; font-weight:800; text-decoration:none; color:#281b39; }
+.wordmark span { display:inline-grid; place-items:center; width:32px; height:32px; border-radius:8px; background:#48266b; color:#fff; margin-right:4px; }
+.site-header .test-mark, .eyebrow, .card-kicker, footer { font:700 11px/1.35 system-ui,sans-serif; letter-spacing:.15em; color:#69487e; }
+.test-mark { border:1px solid #d4c2df; border-radius:30px; padding:6px 10px; text-align:center; }
+main { max-width:1120px; margin:auto; padding:65px 36px 42px; }
+main .eyebrow span { display:inline-block; width:20px; height:2px; margin-right:6px; background:#a557ae; vertical-align:middle; }
+h1 { font:700 clamp(48px,8vw,104px)/.93 Georgia,serif; letter-spacing:-.065em; margin:18px 0 20px; color:#291735 !important; }
+h1 em { color:#794c9a; }
+h2 { margin:8px 0 16px; font-size:25px; }
+p { line-height:1.55; }
+.intro { max-width:495px; font-size:18px; margin-bottom:28px; }
+.layout { display:grid; grid-template-columns:minmax(280px,450px) minmax(180px,310px); gap:18px; }
+.card, .info { border:1px solid #d9c9e3; border-radius:16px; padding:19px 21px; }
+.card { background:#fff; }
+.info { background:#ede2f3; }
+.info p { margin:0 0 13px; }
+form label { display:block; font-size:14px; font-weight:650; }
+form label span { color:#69487e; font-weight:400; }
+input { margin:6px 0 11px; width:100%; padding:10px; border:1px solid #ac91bf; border-radius:8px; font:16px Georgia,serif; }
+button { background:#633389 !important; color:#fff !important; border:2px solid #633389 !important; border-radius:6px !important; padding:10px 14px !important; text-transform:uppercase !important; font:750 12px system-ui,sans-serif !important; cursor:pointer; }
+button b { margin-left:7px; }
+footer { max-width:1120px; padding:0 36px 30px; margin:auto; }
+@media (max-width:600px) {
+  main { padding:34px 20px; }
+  .site-header-inner { padding:14px 20px; }
+  footer { padding:0 20px 80px; }
+  .layout { grid-template-columns:1fr; }
+}
