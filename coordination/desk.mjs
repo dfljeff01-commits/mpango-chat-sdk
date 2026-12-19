@@ -18,9 +18,10 @@ const sha = s => typeof s === 'string' && /^[0-9a-f]{40}$/.test(s);
 const env = { ...process.env, GIT_TERMINAL_PROMPT:'0', GIT_NO_REPLACE_OBJECTS:'1',
   GIT_AUTHOR_NAME:'Chat coordination', GIT_COMMITTER_NAME:'Chat coordination',
   GIT_AUTHOR_EMAIL:'chat-bot@users.noreply.github.com', GIT_COMMITTER_EMAIL:'chat-bot@users.noreply.github.com' };
-function gitAt(cwd, ...args) {
+const gitAt=(...args)=>gitAtRaw(...args).trimEnd();
+function gitAtRaw(cwd, ...args) {
   return execFileSync('git', ['-c','core.hooksPath=' + join(root,'.git','disabled-hooks'), ...args],
-    { cwd, env, encoding:'utf8', timeout:120000, maxBuffer:4*1024*1024, stdio:['ignore','pipe','pipe'] }).trimEnd();
+    { cwd, env, encoding:'utf8', timeout:120000, maxBuffer:4*1024*1024, stdio:['ignore','pipe','pipe'] });
 }
 const git = (...args) => gitAt(root, ...args);
 const local = join(root, '.git', 'chat-desk');
@@ -135,8 +136,67 @@ function state(j,r) {
   return {state:data.state,target,commit,claim,report:data.report};
 }
 const time = () => new Date().toISOString();
+// Agent bridge: Git is read-only over HTTPS. An authorized GitHub connector performs the writes.
+function request(name, record) {
+  const file=join(local, name.replaceAll('/','-')+'.json');
+  if(!existsSync(file)) {
+    const payload={v:1,...record,nonce:randomUUID()};
+    writeFileSync(file,JSON.stringify({name,payload}),{flag:'wx'});
+  }
+  const saved=read(file);
+  const {at, ...identity}=record;
+  check(saved.name===name && Object.entries(identity).every(([k,v])=>JSON.stringify(saved.payload[k])===JSON.stringify(v)), 'Pending request differs; inspect before resuming');
+  return emit(saved);
+}
+function emit({name,payload}) {
+  const repository_full_name=project;
+  const parent_sha=payload.target, tree_sha=payload.outputTree||tree(parent_sha);
+  const data={step:'PUBLISH',branch_name:'chat/'+name,create_commit:{repository_full_name,parent_sha,tree_sha,message:JSON.stringify(payload)}};
+  if(payload.state==='DONE') {
+    const files=git('diff','--name-only','-z',parent_sha,tree_sha).split('\0').filter(Boolean);
+    const tree_elements=files.map(path=>{
+      const obj=tree_sha+':'+path;
+      const content=gitAtRaw(root,'cat-file','blob',obj);
+      check(Buffer.byteLength(content)===Number(git('cat-file','-s',obj)) && !content.includes('\ufffd'),'Only UTF-8 files are supported');
+      return {path,mode:'100644',type:'blob',content};
+    });
+    data.create_tree={repository_full_name,base_tree_sha:tree(parent_sha),tree_elements};
+  }
+  return out(data);
+}
+function bridge(j,s,name,owner,path,kind,actual) {
+  const f=join(local,name.replaceAll('/','-')+'.json');
+  const req=read(f), p=req.payload;
+  check(req.name===name && p?.role===role && p.id===j.id && p.job===fingerprint(j) && p.target===s.target, 'No matching local request');
+  const taking=kind==='claim';
+  check(taking ? p.state==='CLAIMED' : allowed[role].includes(p.state) && p.claim===s.claim && read(owner).s===s.claim,'Wrong owner');
+  if(actual) {
+    check(sha(actual) && !req.actual,'Missing or already recorded connector SHA');
+    writeFileSync(f+'.sha',actual,{flag:'wx'});
+  }
+  const expected=existsSync(f+'.sha') ? readFileSync(f+'.sha','utf8') : undefined;
+  const remoteSha=get(name);
+  if(!remoteSha) {
+    check(taking ? s.state==='READY' && !existsSync(owner) : s.state==='CLAIMED','Invalid state');
+    if(!expected) return emit(req);
+    check(sha(expected),'Invalid pending SHA');
+    return out({step:'CREATE_ONLY',create_branch:{repository_full_name:project,branch_name:'chat/'+name,sha:expected}});
+  }
+  check(expected===remoteSha && JSON.stringify(meta(remoteSha))===JSON.stringify(p) &&
+    tree(remoteSha)===(p.outputTree||tree(s.target)),'Remote does not match this machine. Do not run.');
+  if(!taking) return out({step:'DELIVERED',id,role,commit:remoteSha,state:s.state});
+  check(s.state==='CLAIMED' && s.claim===remoteSha,'No active claim');
+  if(existsSync(owner)) {
+    check(read(owner).s===remoteSha,'Owner mismatch');
+    return out({step:'ALREADY_CLAIMED',id,role,claim:remoteSha});
+  }
+  check(!existsSync(path),'Work copy already exists');
+  writeFileSync(owner,JSON.stringify({s:remoteSha,name}),{flag:'wx'});
+  clone(path,s.target);
+  return out({step:'WORK',id,role,claim:remoteSha,path,target:s.target,task:j[role],acceptance:j.MJ});
+}
 function main() {
-  check(['status','register','poll','claim','finish','retry','review'].includes(cmd),'Use status | register ROLE | poll ROLE | claim ROLE ID | finish ROLE ID VERDICT report.json | retry ROLE ID | review CTO ID');
+  check(['take','submit','check','status','register','poll','claim','finish','retry','review'].includes(cmd),'Use status | register ROLE | poll ROLE | claim ROLE ID | finish ROLE ID VERDICT report.json | retry ROLE ID | review CTO ID');
   const q = sync();
   if(cmd === 'status') {
     const registered = roles.filter(r=> {
@@ -174,6 +234,14 @@ function main() {
   const pending=join(local,role+'-'+id+'.result');
   const path=join(dirname(root),'work-'+role+'-'+id);
   const base={role,id,job:fingerprint(j),target:s.target,at:time()};
+  if(cmd==='check') {
+    check(['claim','result'].includes(outcome),'Use check ROLE ID claim|result [commit-sha]');
+    return bridge(j,s,outcome==='claim'?claimName:resultName,owner,path,outcome,filename);
+  }
+  if(cmd==='take') {
+    check(s.state==='READY' && !existsSync(path) && !existsSync(owner),'Not ready');
+    return request(claimName,{...base,state:'CLAIMED'});
+  }
   if(cmd==='claim') {
     check(s.state==='READY' && !existsSync(path) && !existsSync(owner),'Not ready or previous local claim. Check status before retry.');
     const claim=send(claimName,{...base,state:'CLAIMED'},owner);
@@ -201,6 +269,7 @@ function main() {
   } else if(role==='LEE' && outcome!=='BLOCKED') {
     check(gitAt(path,'rev-parse','HEAD')===s.target && !gitAt(path,'status','--porcelain','--untracked-files=all'),'Review must be on the clean assigned SHA');
   }
+  if(cmd==='submit') return request(resultName,record);
   const commit=send(resultName,record,pending);
   return out({id,role,outcome,commit});
 }

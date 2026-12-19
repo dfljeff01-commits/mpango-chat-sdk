@@ -105,6 +105,59 @@ try {
   data.sequence=1;
   dispatch();
   reject(/rollback/,'cto','status');
+  // Exercise the connector without any credentials or HTTPS push.
+  const job={...data.jobs[0],id:'html-002'};
+  data.sequence=3;
+  data.jobs.push(job);
+  dispatch();
+  const prepare=d=>run(d,'take','MJ',job.id);
+  const a=prepare('mj1'), b=prepare('mj2');
+  assert.equal(JSON.stringify(a),JSON.stringify(prepare('mj1')));
+  const commit=({create_commit:c,create_tree:t})=>{
+    if(t) {
+      assert.equal(t.base_tree_sha,git(src,'rev-parse',base+'^{tree}'));
+      git(src,'read-tree',t.base_tree_sha);
+      for(const file of t.tree_elements) {
+        const abs=join(src,file.path);
+        mkdirSync(join(abs,'..'),{recursive:true});
+        writeFileSync(abs,file.content);
+        git(src,'add',file.path);
+      }
+      assert.equal(git(src,'write-tree'),c.tree_sha);
+    }
+    return git(src,'commit-tree',c.tree_sha,'-p',c.parent_sha,'-m',c.message);
+  };
+  const check=(d,r,k,...args)=>run(d,'check',r,job.id,k,...args);
+  const publish=(d,r,k,sha)=>{
+    const result=check(d,r,k,sha);
+    assert.equal(result.step,'CREATE_ONLY');
+    assert.equal(result.create_branch.sha,sha);
+    git(src,'push','origin',sha+':refs/heads/'+result.create_branch.branch_name);
+    return check(d,r,k);
+  };
+  const shaA=commit(a), shaB=commit(b);
+  assert.notEqual(shaA,shaB);
+  assert.equal(check('mj2','MJ','claim',shaB).step,'CREATE_ONLY');
+  const start=publish('mj1','MJ','claim',shaA);
+  assert.equal(start.step,'WORK');
+  reject(/does not match/,'mj2','check','MJ',job.id,'claim');
+  assert.equal(check('mj1','MJ','claim').step,'ALREADY_CLAIMED');
+  const file=join(start.path,'widget');
+  mkdirSync(file);
+  writeFileSync(join(file,'chat.js'),'// café 测试\n\n');
+  git(start.path,'add','widget');
+  git(start.path,'commit','-m','local only');
+  const result=run('mj1','submit','MJ',job.id,'DONE','report.json');
+  assert.equal(result.create_tree.tree_elements[0].content,'// café 测试\n\n');
+  const done=publish('mj1','MJ','result',commit(result));
+  assert.equal(done.step,'DELIVERED');
+  const l=run('lee','take','LEE',job.id);
+  const verify=publish('lee','LEE','claim',commit(l));
+  assert.equal(verify.target,done.commit);
+  const passed=run('lee','submit','LEE',job.id,'PASS','report.json');
+  assert.equal(publish('lee','LEE','result',commit(passed)).step,'DELIVERED');
+  assert.equal(run('cto','review','CTO',job.id).candidate,done.commit);
+  console.log('PASS connector: two machines, nonce conflict, UTF-8 content, interrupted response, exact candidate, independent review');
   console.log('PASS offline: registration, gated claim race, file scope, retry, exact review, substituted result, signature, rollback, main unchanged');
 } catch(e) {
   if(e.stderr) console.error(e.stderr.toString());
