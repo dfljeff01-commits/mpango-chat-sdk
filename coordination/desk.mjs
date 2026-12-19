@@ -58,6 +58,11 @@ function sync() {
   for (const j of q.jobs) {
     check(/^[a-z][a-z0-9-]{1,48}$/.test(j.id) && !names.has(j.id) && sha(j.base) &&
       typeof j.enabled === 'boolean' && roles.every(r=>Array.isArray(j[r]) && j[r].every(x=>typeof x === 'string')), 'Bad job');
+    if (j.leeReceipt) {
+      check(q.leeDelivery?.required === true && typeof q.leeDelivery.instruction === 'string' &&
+        sha(j.leeReceipt.target) && j.leeReceipt.branch === 'chat/result/lee/'+j.id &&
+        typeof j.leeReceipt.evidence === 'string', 'Invalid signed receipt instructions');
+    }
     names.add(j.id);
   }
   save(saved, {sequence:q.sequence,hash:hash(data)});
@@ -118,6 +123,7 @@ function state(j,r) {
     const mj = state(j,'MJ');
     if(mj.state !== 'DONE') return {state:'WAIT_MJ'};
     target = mj.commit;
+    if (j.leeReceipt) check(j.leeReceipt.target === target,'Signed receipt target differs from MJ delivery');
   }
   const claim = get(label('claim',r,j));
   const commit = get(label('result',r,j));
@@ -164,7 +170,7 @@ function emit({name,payload}) {
   }
   return out(data);
 }
-function bridge(j,s,name,owner,path,kind,actual) {
+function bridge(q,j,s,name,owner,path,kind,actual) {
   const f=join(local,name.replaceAll('/','-')+'.json');
   const req=read(f), p=req.payload;
   check(req.name===name && p?.role===role && p.id===j.id && p.job===fingerprint(j) && p.target===s.target, 'No matching local request');
@@ -193,7 +199,11 @@ function bridge(j,s,name,owner,path,kind,actual) {
   check(!existsSync(path),'Work copy already exists');
   writeFileSync(owner,JSON.stringify({s:remoteSha,name}),{flag:'wx'});
   clone(path,s.target);
-  return out({step:'WORK',id,role,claim:remoteSha,path,target:s.target,task:j[role],acceptance:j.MJ});
+  return out({step:'WORK',id,role,claim:remoteSha,path,target:s.target,task:instructions(q,j),acceptance:j.MJ});
+}
+// Delivery instructions are signed with the queue, outside the immutable original job fingerprint.
+function instructions(q,j) {
+  return role === 'LEE' && j.leeReceipt ? [...j.LEE,q.leeDelivery.instruction,j.leeReceipt.evidence] : j[role];
 }
 function main() {
   check(['take','submit','check','status','register','poll','claim','finish','retry','review'].includes(cmd),'Use status | register ROLE | poll ROLE | claim ROLE ID | finish ROLE ID VERDICT report.json | retry ROLE ID | review CTO ID');
@@ -216,7 +226,10 @@ function main() {
   }
   if(cmd === 'poll') return out(q.jobs.map(j=>{
     const s=state(j,role);
-    return {id:j.id,state:s.state,target:s.target,at:s.at};
+    const row={id:j.id,state:s.state,target:s.target,at:s.at,commit:s.commit};
+    if(role==='LEE' && j.leeReceipt && ['READY','CLAIMED'].includes(s.state))
+      row.upload={instruction:q.leeDelivery.instruction,...j.leeReceipt};
+    return row;
   }));
   const j=q.jobs.find(x=>x.id===id);
   check(j && j.enabled,'Unknown or paused job');
@@ -236,7 +249,7 @@ function main() {
   const base={role,id,job:fingerprint(j),target:s.target,at:time()};
   if(cmd==='check') {
     check(['claim','result'].includes(outcome),'Use check ROLE ID claim|result [commit-sha]');
-    return bridge(j,s,outcome==='claim'?claimName:resultName,owner,path,outcome,filename);
+    return bridge(q,j,s,outcome==='claim'?claimName:resultName,owner,path,outcome,filename);
   }
   if(cmd==='take') {
     check(s.state==='READY' && !existsSync(path) && !existsSync(owner),'Not ready');
@@ -246,7 +259,7 @@ function main() {
     check(s.state==='READY' && !existsSync(path) && !existsSync(owner),'Not ready or previous local claim. Check status before retry.');
     const claim=send(claimName,{...base,state:'CLAIMED'},owner);
     clone(path,s.target);
-    return out({id,role,claim,path,target:s.target,task:j[role],acceptance:j.MJ});
+    return out({id,role,claim,path,target:s.target,task:instructions(q,j),acceptance:j.MJ});
   }
   check(s.state==='CLAIMED' && read(owner).s===s.claim,'Not claimed by this checkout or already finished');
   if(cmd==='retry') {
@@ -258,6 +271,10 @@ function main() {
   check(allowed[role].includes(outcome) && filename && !existsSync(pending),'Bad verdict or result already prepared. Use retry if needed.');
   const body=read(resolve(filename));
   report(body);
+  if (role==='LEE' && j.leeReceipt && outcome!=='BLOCKED') {
+    check(body.checks.includes(s.target) && body.checks.includes(j.id),
+      'Include this job ID and full tested SHA in checks, along with actual commands and results');
+  }
   const record={...base,state:outcome,claim:s.claim,report:body};
   if(outcome==='DONE') {
     check(!gitAt(path,'status','--porcelain','--untracked-files=all'),'Create a single clean local commit in the work copy first');

@@ -151,12 +151,33 @@ try {
   assert.equal(result.create_tree.tree_elements[0].content,'// café 测试\n\n');
   const done=publish('mj1','MJ','result',commit(result));
   assert.equal(done.step,'DELIVERED');
+  // Add a signed reporting requirement after MJ has delivered. Prior claims and results must stay valid.
+  data.sequence++;
+  data.leeDelivery={required:true,instruction:'Publish the report'};
+  job.leeReceipt={target:done.commit,branch:'chat/result/lee/'+job.id,evidence:'Describe host interaction'};
+  git(src,'read-tree','HEAD');
+  dispatch();
+  const queue=run('lee','poll','LEE');
+  assert.equal(queue[0].state,'PASS');
+  assert.equal(queue[1].upload.target,done.commit);
+  assert.equal(queue[1].upload.instruction,data.leeDelivery.instruction);
+  assert.equal(run('cto','status').jobs[1].MJ.commit,done.commit);
   const l=run('lee','take','LEE',job.id);
   const verify=publish('lee','LEE','claim',commit(l));
   assert.equal(verify.target,done.commit);
+  assert(verify.task.includes(job.leeReceipt.evidence));
+  reject(/Include this job ID/,'lee','submit','LEE',job.id,'PASS','report.json');
+  reject(/Include this job ID/,'lee','finish','LEE',job.id,'FAIL','report.json');
+  writeFileSync(path('lee','report.json'),JSON.stringify({summary:'offline fixture',checks:job.id+' '+done.commit+' test example',limitations:'offline'}));
   const passed=run('lee','submit','LEE',job.id,'PASS','report.json');
   assert.equal(publish('lee','LEE','result',commit(passed)).step,'DELIVERED');
   assert.equal(run('cto','review','CTO',job.id).candidate,done.commit);
+  assert.equal(run('lee','poll','LEE')[1].commit,run('cto','status').jobs[1].LEE.commit);
+  data.sequence++;
+  job.leeReceipt.target=base;
+  dispatch();
+  reject(/differs from MJ/,'lee','poll','LEE');
+  console.log('PASS receipt: signed update after delivery, prior receipts, report binding, target mismatch');
   console.log('PASS connector: two machines, nonce conflict, UTF-8 content, interrupted response, exact candidate, independent review');
   console.log('PASS offline: registration, gated claim race, file scope, retry, exact review, substituted result, signature, rollback, main unchanged');
 } catch(e) {
