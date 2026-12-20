@@ -1,13 +1,13 @@
 {
   "version": 1,
-  "sequence": 3,
+  "sequence": 4,
   "repository": "dfljeff01-commits/mpango-chat-sdk",
   "jobs": [
     {
       "id": "html-001",
       "base": "897e7c74105471f7f62253e80425ca2ce9afa88f",
       "title": "一段脚本接入客服窗口 · 纯 HTML 验证",
-      "enabled": true,
+      "enabled": false,
       "MJ": [
         "在 widget/ 和 examples/plain-html/ 中创建独立示例。组件和宿主页在两个不同的回环端口，宿主只增加一个带公开 data-app-id 的异步 script，不依赖框架、数据库或云服务。不要运行仓库中的部署文件。",
         "独立来源 iframe 承载界面，限制消息来源、窗口和类型。演示打开、关闭、重新打开、重复加载与销毁再初始化，入口始终只有一个。明确标注本地模拟回复，断线不误报送达。",
@@ -29,7 +29,7 @@
       "id": "html-002",
       "base": "897e7c74105471f7f62253e80425ca2ce9afa88f",
       "title": "聊天加载和重试期间，宿主按钮与输入保持可用",
-      "enabled": true,
+      "enabled": false,
       "MJ": [
         "本轮修复 html-001 的两个宿主交互问题。已有正式交付 d62110f2bfddb8de5626eb9953a34bd1d698cf68，保留原提交和全部既有功能。当前工具只接收新增文件，因此本单仍从 897e7c7 基线交付完整替代候选。不要在空工程重写。先在固定控制目录确认 git rev-parse refs/remotes/origin/chat/result/mj/html-001 等于以上完整提交，再从该提交只取 widget/、examples/plain-html/、tests/widget/ 三个目录到本单分配的空工作副本。可用 git archive --format=zip --output=副本外路径 完整提交号 -- widget examples/plain-html tests/widget 再解压到工作副本。核对全部 12 个原文件后做最小改动。最终一个本地提交直接基于分配的 target，含完整示例、产品和测试，不提交压缩包。",
         "复现 A。在 1280×800 和 390×844 宿主右下角放置固定 Save 按钮，right 35px、bottom 25px、宽 96px、高 42px。延迟 frame.html 响应，在聊天入口不可见时点击距窗口右侧 80px、底部 44px 的位置。原版两次都被 mpango-chat-host 挡住。要求初始化和重试加载期间可点击宿主，聊天就绪后入口、聊天面板和故障重试按钮仍可操作。",
@@ -55,5 +55,13 @@
       "checks",
       "limitations"
     ]
+  },
+  "pause": {
+    "status": "PAUSED",
+    "roles": [
+      "MJ",
+      "LEE"
+    ],
+    "instruction": "MPANGO CHAT 暂停。请停用本机仅属于 MPANGO CHAT 的定时检查与自动接单，保留工作副本和记录。不要再领取、重测、回传、推送或创建新任务。等待项目负责人明确通知后再恢复。其他项目保持原状。"
   }
 }
