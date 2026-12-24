@@ -1,0 +1,1 @@
+{"name":"@mpango/chat-react","version":"0.1.0","private":true,"type":"module","exports":"./index.mjs","peerDependencies":{"react":"^18.3.1 || ^19.0.0"}}

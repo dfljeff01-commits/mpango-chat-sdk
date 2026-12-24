@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>MPANGO CHAT support</title>
 <link rel="stylesheet" href="./frame.css">
 <script defer src="./frame.js"></script>
@@ -34,7 +34,7 @@
     <textarea id="message" rows="1" maxlength="500" placeholder="Write a message…"></textarea>
     <button id="send" type="button"><svg aria-hidden="true"><use href="#send-icon"/></svg> Send</button>
   </div>
-  <footer>MPANGO CHAT <span>·</span> EMBED PREVIEW</footer>
+  <footer>MPANGO CHAT <span>·</span> EMBED PREVIEW <button id="leave" type="button" hidden>End visitor session</button></footer>
 </section>
 </body>
 </html>

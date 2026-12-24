@@ -3,15 +3,18 @@
   const script = document.currentScript;
   if (!script || !script.src) return;
 
+  const managed = script.dataset.mpangoManaged === "true";
   const origin = new URL(script.src).origin;
   const current = window.MpangoChat;
   if (current !== undefined) {
-    if (current?.version === "1.1.0" && current?.source === origin) current.init();
+    if (!managed && current?.version === "1.1.0" && current?.source === origin) current.init();
     return;
   }
 
-  const id = script.dataset.appId;
-  if (id !== "public_demo" || !["http:", "https:"].includes(location.protocol) ||
+  const url = new URL(script.src);
+  const id = script.dataset.appId ?? url.searchParams.get("appId");
+  const human = id === "local_html" || id === "local_react" || id === "local_harbor";
+  if ((!human && id !== "public_demo") || !["http:", "https:"].includes(location.protocol) ||
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;
 
@@ -38,6 +41,7 @@
       if (instance !== owner) return;
       const { signal } = controller;
       const host = element("mpango-chat-host");
+      if (url.searchParams.get("dock") === "left") host.setAttribute("data-dock", "left");
       // Keep the container inert even if the shell stylesheet never loads.
       host.style.setProperty("display", "none", "important");
       const root = host.attachShadow({ mode: "open" });
@@ -173,5 +177,5 @@
   }
 
   window.MpangoChat = Object.freeze({ version: "1.1.0", source: origin, init, destroy });
-  init();
+  if (!managed) init();
 })();
