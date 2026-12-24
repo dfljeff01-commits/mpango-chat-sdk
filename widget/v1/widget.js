@@ -11,8 +11,10 @@
     return;
   }
 
-  const id = script.dataset.appId;
-  if (id !== "public_demo" || !["http:", "https:"].includes(location.protocol) ||
+  const url = new URL(script.src);
+  const id = script.dataset.appId ?? url.searchParams.get("appId");
+  const human = id === "local_html" || id === "local_react";
+  if ((!human && id !== "public_demo") || !["http:", "https:"].includes(location.protocol) ||
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;
 
@@ -39,6 +41,7 @@
       if (instance !== owner) return;
       const { signal } = controller;
       const host = element("mpango-chat-host");
+      if (url.searchParams.get("dock") === "left") host.setAttribute("data-dock", "left");
       // Keep the container inert even if the shell stylesheet never loads.
       host.style.setProperty("display", "none", "important");
       const root = host.attachShadow({ mode: "open" });

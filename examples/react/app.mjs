@@ -1,7 +1,10 @@
 const { createElement: h, StrictMode, useEffect, useState } = window.React;
-const hasChat = document.body.dataset.chat === "enabled";
+const mode = document.body.dataset.chat;
+const hasChat = mode === "enabled" || mode === "human";
 const { useMpangoChat } = hasChat ? await import("/react-hook.mjs") : {};
-const widgetUrl = "http://127.0.0.1:4174/v1/widget.js";
+const widgetUrl = mode === "human"
+  ? "http://127.0.0.1:4184/v1/widget.js?appId=local_react&dock=left"
+  : "http://127.0.0.1:4174/v1/widget.js";
 
 function Chat() {
   const { state, retry } = useMpangoChat(widgetUrl);

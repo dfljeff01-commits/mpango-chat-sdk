@@ -5,13 +5,15 @@ let owner;
 function attach(url, onState) {
   if (owner && owner.url !== url) throw new Error("Configure one MPANGO CHAT script per page.");
   if (!owner) {
-    if (window.MpangoChat !== undefined || document.querySelector("script[data-app-id='public_demo']")) {
+    if (window.MpangoChat !== undefined || document.querySelector(
+      "script[data-app-id=public_demo], script[data-app-id=local_html], script[data-app-id=local_react]"
+    )) {
       throw new Error("Remove the plain HTML snippet before using React integration.");
     }
     const script = document.createElement("script");
     script.async = true;
     script.src = url;
-    script.dataset.appId = "public_demo";
+    script.dataset.appId = new URL(url).searchParams.get("appId") ?? "public_demo";
     script.dataset.mpangoManaged = "true";
     const entry = { url, clients: new Set(), script, state: "loading", api: null };
     script.onload = () => {

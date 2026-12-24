@@ -11,7 +11,9 @@
     origin = parentUrl.origin;
     if (document.referrer && new URL(document.referrer).origin !== origin) return;
   } catch { return; }
-  if (window.parent === window || config.get("appId") !== "public_demo" ||
+  const app = config.get("appId");
+  const human = app === "local_html" || app === "local_react";
+  if (window.parent === window || (!human && app !== "public_demo") ||
       !document.querySelector('link[rel="stylesheet"]')?.sheet) return;
 
   const get = (name) => document.getElementById(name);
@@ -22,19 +24,83 @@
   const list = get("transcript");
   const status = get("status");
   let pending;
+  let session, sending=false, reading=false, retry;
+  const rendered = new Map();
+  if (human) {
+    list.replaceChildren();
+    document.querySelector(".disclaimer").textContent = "Local human support · Use fictional data only";
+  }
+  async function api(path, data) {
+    const headers = session ? {Authorization:"Bearer "+session.token} : {};
+    if (data) headers["Content-Type"]="application/json";
+    const response=await fetch("/api/"+path,{method:data?"POST":"GET",headers,
+      body:data&&JSON.stringify(data),signal:AbortSignal.timeout(2500)});
+    if (!response.ok) throw new Error("Request failed");
+    return response.json();
+  }
+  const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
+  function renderMessage(m) {
+    const name = m.role==="agent"?"HUMAN SUPPORT":m.displayed?"YOU · DISPLAYED TO AGENT":"YOU · ACCEPTED BY LOCAL SERVICE";
+    let label = rendered.get(m.id);
+    if (!label) {
+      label = append(m.role==="agent"?"reply":"visitor",m.text,name);
+      rendered.set(m.id,label);
+    }
+    if (label.textContent!==name) label.textContent=name;
+  }
+  async function refreshHuman() {
+    if (!session || reading || dialog.hidden || document.hidden) return;
+    reading=true;
+    try {
+      const {messages}=await api(thread());
+      if (dialog.hidden || document.hidden) return;
+      const seen=[];
+      for (const m of messages) {
+        renderMessage(m);
+        if (m.role==="agent"&&!m.displayed) seen.push(m.id);
+      }
+      if (seen.length) await api(thread("seen"),{ids:seen});
+    } catch {
+      if (!sending) status.textContent="Local service unavailable. No new delivery confirmed.";
+    } finally { reading=false; }
+  }
+  async function sendHuman() {
+    const text=input.value;
+    if (sending || !text.trim() || text.length>500) return;
+    sending=true;
+    input.readOnly=true;
+    sendButton.disabled=true;
+    status.textContent="Sending to local service…";
+    if (retry?.text!==text) retry={text,requestId:crypto.randomUUID()};
+    try {
+      if (!session) session=await api("visitor",{app,parent:origin});
+      await api(thread("message"),retry);
+      input.value="";
+      retry=undefined;
+      status.textContent="Accepted by local service.";
+    } catch {
+      status.textContent="Message unconfirmed. Draft kept; not marked delivered.";
+    } finally {
+      sending=false;
+      input.readOnly=false;
+      sendButton.disabled=false;
+      await refreshHuman();
+    }
+  }
   let initialized = false;
   const post = (type) => window.parent.postMessage({ protocol, type }, origin);
-  function append(role, text) {
+  function append(role, text, name) {
     const item = document.createElement("li");
     item.className = role;
     const label = document.createElement("span");
     label.className = "label";
-    label.textContent = role === "reply" ? "SIMULATED REPLY" : "YOU · LOCAL ONLY";
+    label.textContent = name ?? (role === "reply" ? "SIMULATED REPLY" : "YOU · LOCAL ONLY");
     const message = document.createElement("p");
     message.textContent = text;
     item.append(label, message);
     list.append(item);
     list.scrollTop = list.scrollHeight;
+    return label;
   }
 
   function show(open) {
@@ -43,7 +109,10 @@
     dialog.hidden = !open;
     post(open ? "open" : "close");
     (open ? get("title") : launch).focus();
-    if (open) list.scrollTop = list.scrollHeight;
+    if (open) {
+      list.scrollTop = list.scrollHeight;
+      if (human) void refreshHuman();
+    }
   }
 
   function reply(text) {
@@ -86,6 +155,7 @@
   });
 
   function send() {
+    if (human) return sendHuman();
     if (!navigator.onLine) return offline();
     const text = input.value.trim();
     if (pending || !text || text.length > 500) {
@@ -109,8 +179,12 @@
   }
   sendButton.addEventListener("click", send);
 
-  window.addEventListener("offline", offline);
-  window.addEventListener("online", online);
+  if (human) {
+    setInterval(refreshHuman, 500);
+  } else {
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
+  }
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || event.origin !== origin) return;
     const data = event.data;
@@ -129,5 +203,5 @@
       post("pong");
     }
   });
-  if (!navigator.onLine) offline();
+  if (!human && !navigator.onLine) offline();
 })();
