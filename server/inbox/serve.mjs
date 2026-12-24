@@ -6,6 +6,7 @@ import { state, mutate } from './state.mjs';
 const service = 'http://127.0.0.1:4184';
 const apps = new Map([
   ['local_html',{org:'Cedar',parent:'http://127.0.0.1:4183'}],
+  ['local_handoff',{org:'Cedar',parent:'http://127.0.0.1:4186'}],
   ['local_react',{org:'Cedar',parent:'http://127.0.0.1:4175'}],
   ['local_harbor',{org:'Harbor',parent:'http://127.0.0.1:4183'}]
 ]);
@@ -105,11 +106,11 @@ function dispatch(req,res,path,data) {
     if (!account) return apiError(res,401,'Sign in to the inbox');
     return json(res,200,{conversations:Object.values(state.conversations)
       .filter(c=>authorized(account,c)&&c.messages.length).map(c=>({
-        id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),
+        id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
@@ -117,12 +118,30 @@ function dispatch(req,res,path,data) {
   if (!chat || (account && !authorized(account,chat))) return apiError(res,403,'Not a conversation member');
   if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
   if (method==='POST' && action==='take' && account) {
+    if (chat.closed) return apiError(res,409,'Conversation ended');
     if (chat.assignedTo!==account.id) mutate(next=>{next.conversations[id].assignedTo=account.id;});
     return json(res,200,{ok:true});
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
-  if (method==='GET' && !action) return json(res,200,{messages:chat.messages});
+  if (method==='GET' && !action) return json(res,200,{messages:chat.messages,closed:Boolean(chat.closed),transfers:chat.transfers??0,
+    ...(account?{recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if (action==='transfer'||action==='close'||action==='message') {
+    if (chat.closed) return apiError(res,409,'Conversation ended');
+  }
+  if (action==='transfer'||action==='close') {
+    if (!account) return apiError(res,403,'Agent action required');
+    if (action==='transfer') {
+      const recipient=state.accounts.find(a=>a.id===data?.recipient&&a.id!==account.id&&authorized(a,chat));
+      if (!recipient) return apiError(res,403,'Recipient is not authorized for this app');
+      mutate(next=>{
+        const active=next.conversations[id];
+        active.assignedTo=recipient.id;
+        active.transfers=(active.transfers??0)+1;
+      });
+    } else mutate(next=>{next.conversations[id].closed=true;});
+    return json(res,200,{ok:true});
+  }
   const role=account?'agent':'visitor';
   if (action==='seen') {
     if (!Array.isArray(data?.ids)) return apiError(res,400,'Message IDs required');

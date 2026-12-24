@@ -7,10 +7,11 @@ function fresh() {
   return {
     version:1,
     accounts:[
-      {id:'cedar-sales',org:'Cedar',apps:['local_html','local_react'],code:randomUUID()},
+      {id:'cedar-sales',org:'Cedar',apps:['local_html','local_react','local_handoff'],code:randomUUID()},
       {id:'cedar-shop-only',org:'Cedar',apps:['local_html'],code:randomUUID()},
       {id:'harbor-support',org:'Harbor',apps:['local_harbor'],code:randomUUID()},
-      {id:'cedar-observer',org:'Cedar',apps:[],code:randomUUID()}
+      {id:'cedar-observer',org:'Cedar',apps:[],code:randomUUID()},
+      {id:'cedar-handoff',org:'Cedar',apps:['local_html','local_react','local_handoff'],code:randomUUID()}
     ],
     guests:{}, agents:{}, conversations:{}
   };
@@ -21,6 +22,11 @@ function load() {
     const saved=JSON.parse(readFileSync(file,'utf8'));
     if (saved.version!==1 || !Array.isArray(saved.accounts) || !saved.guests ||
         !saved.agents || !saved.conversations) throw new Error('Unknown state format');
+    for (const fixture of fresh().accounts) {
+      const prior=saved.accounts.find(a=>a.id===fixture.id);
+      if (prior) Object.assign(prior,{org:fixture.org,apps:fixture.apps});
+      else saved.accounts.push(fixture);
+    }
     return saved;
   } catch (err) {
     if (err.code==='ENOENT') return fresh();

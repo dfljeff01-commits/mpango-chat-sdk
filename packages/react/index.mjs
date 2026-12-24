@@ -6,7 +6,7 @@ function attach(url, onState) {
   if (owner && owner.url !== url) throw new Error("Configure one MPANGO CHAT script per page.");
   if (!owner) {
     if (window.MpangoChat !== undefined || document.querySelector(
-      "script[data-app-id=public_demo], script[data-app-id=local_html], script[data-app-id=local_react]"
+      "script[data-app-id=public_demo], script[data-app-id=local_html], script[data-app-id=local_react], script[data-app-id=local_harbor], script[data-app-id=local_handoff]"
     )) {
       throw new Error("Remove the plain HTML snippet before using React integration.");
     }

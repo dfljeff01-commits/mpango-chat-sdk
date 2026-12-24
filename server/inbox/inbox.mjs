@@ -1,4 +1,48 @@
 const el = id => document.getElementById(id);
+const sw={
+  "MPANGO CHAT agent inbox":"Kikasha cha wahudumu cha MPANGO CHAT",
+  "Local demo · Fake data only":"Onyesho la ndani · Data ya kubuni tu",
+  "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
+  "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
+  "Selected":"Yaliyochaguliwa", "Accept conversation":"Pokea mazungumzo", "Conversation messages":"Ujumbe wa mazungumzo",
+  "Reply":"Jibu", "Send reply":"Tuma jibu", "You: ":"Wewe: ", "Visitor: ":"Mgeni: ",
+  "Unread":"Hazijasomwa", "Assigned to another agent":"Yamekabidhiwa mhudumu mwingine",
+  "Displayed to visitor":"Umeonyeshwa kwa mgeni", "Accepted by local service":"Umepokelewa na huduma ya ndani",
+  "Transfer to":"Hamishia kwa", "Transfer conversation":"Hamisha mazungumzo",
+  "End conversation":"Funga mazungumzo", "Choose an agent":"Chagua mhudumu",
+  "Conversation transferred.":"Mazungumzo yamehamishwa.", "Conversation ended.":"Mazungumzo yamefungwa.",
+  "Could not update the conversation.":"Imeshindikana kusasisha mazungumzo.",
+  "Local service unavailable. Unconfirmed replies are not marked delivered.":"Huduma ya ndani haipatikani. Majibu yasiyothibitishwa hayajawekwa alama ya kufikishwa.",
+  "Local service unavailable. Waiting to restore your session.":"Huduma ya ndani haipatikani. Inasubiri kurejesha kipindi chako.",
+  "Could not sign in. Check the local service and demo code.":"Imeshindikana kuingia. Kagua huduma ya ndani na msimbo.",
+  "Conversation accepted.":"Mazungumzo yamepokelewa.", "Could not accept the conversation.":"Imeshindikana kupokea mazungumzo.",
+  "Sending…":"Inatuma…", "Reply accepted by local service.":"Huduma ya ndani imepokea jibu.",
+  "Reply unconfirmed. Draft kept; not marked delivered.":"Jibu halijathibitishwa. Rasimu imehifadhiwa; halijawekwa alama ya kufikishwa.",
+  "Session expired. Sign in again.":"Kipindi kimeisha. Ingia tena.", "Signed out.":"Umeondoka.",
+  "Signed out here. The offline service could not confirm revocation.":"Umeondoka hapa. Huduma haikuweza kuthibitisha ubatilishaji."
+};
+let lang=sessionStorage.getItem('mpango-agent-language')==='sw'?'sw':'en';
+let statusKey='', threadKey='';
+const tr=k=>lang==='sw'?(sw[k]??k):k;
+function say(k) {statusKey=k;el('status').textContent=tr(k);}
+function threadStatus(k) {threadKey=k;el('thread-status').textContent=tr(k);}
+function localize() {
+  document.documentElement.lang=lang;
+  el('language').value=lang;
+  document.querySelector('h1').textContent=tr('MPANGO CHAT agent inbox');
+  document.querySelector('body > p').textContent=tr('Local demo · Fake data only');
+  for (const [sel,label] of Object.entries({
+    '#locale-label':'Language','#login button':'Sign in','#logout':'Sign out','#workspace h2':'Conversations',
+    '#accept':'Accept conversation','#reply button':'Send reply','#recipient-label':'Transfer to',
+    '#transfer':'Transfer conversation','#end':'End conversation'
+  })) document.querySelector(sel).textContent=tr(label);
+  el('code').labels[0].firstChild.nodeValue=tr('Demo sign-in code')+' ';
+  el('draft').labels[0].firstChild.nodeValue=tr('Reply')+' ';
+  el('messages').setAttribute('aria-label',tr('Conversation messages'));
+  el('current').textContent=selected?tr('Selected')+' '+selected:tr('No conversation selected');
+  if(el('recipient').firstChild) el('recipient').firstChild.textContent=tr('Choose an agent');
+  say(statusKey);threadStatus(threadKey);
+}
 const key='mpango-local-inbox-v1';
 const read=()=>{try{return JSON.parse(sessionStorage.getItem(key));}catch{return null;}};
 let session=read(), token=session?.token, selected=session?.selected, accepted, busy=false, refreshBusy=false;
@@ -10,7 +54,7 @@ function signedIn(info) {
   el('identity').textContent=info.org+' · '+info.identity;
   el('login').hidden=true;
   el('workspace').hidden=false;
-  if (selected) el('current').textContent='Selected '+selected;
+  if (selected) el('current').textContent=tr('Selected')+' '+selected;
 }
 function signedOut(text) {
   token=undefined;
@@ -26,13 +70,13 @@ function signedOut(text) {
   el('reply').hidden=true;
   el('accept').disabled=false;
   el('accept').hidden=true;
-  el('current').textContent='No conversation selected';
+  el('current').textContent=tr('No conversation selected');
   el('messages').replaceChildren();
   el('conversations').replaceChildren();
   el('identity').textContent='';
   el('workspace').hidden=true;
   el('login').hidden=false;
-  el('status').textContent=text;
+  el('actions').hidden=true;threadStatus('');say(text);
 }
 const drafts=new Map();
 const retries=new Map();
@@ -52,9 +96,10 @@ function select(id) {
   accepted=false;
   el('draft').value=drafts.get(id)??'';
   el('messages').replaceChildren();
+  el('actions').hidden=true;threadStatus('');
   el('reply').hidden=true;
   el('accept').hidden=true;
-  el('current').textContent='Selected '+id;
+  el('current').textContent=tr('Selected')+' '+id;
 }
 async function refresh() {
   if (!token || refreshBusy) return;
@@ -76,7 +121,7 @@ async function refresh() {
         entry.append(button);
         list.append(entry);
       }
-      entry.firstChild.textContent=c.app+' · '+c.id+' · Unread '+c.unread+(c.claimed&&!c.assigned?' · Assigned to another agent':'');
+      entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):'');
     }
     for (const e of [...list.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
     const active=conversations.find(c=>c.id===selected);
@@ -87,7 +132,7 @@ async function refresh() {
         drafts.clear();retries.clear();
         el('draft').value='';
         el('messages').replaceChildren();
-        el('current').textContent='No conversation selected';
+        el('current').textContent=tr('No conversation selected');
         el('reply').hidden=true;
         el('accept').hidden=true;
         remember();
@@ -95,12 +140,28 @@ async function refresh() {
       return;
     }
     if (!busy) accepted=active.assigned;
-    el('accept').hidden=accepted||active.claimed;
-    el('reply').hidden=!accepted;
-    if (!accepted) return;
+    el('accept').hidden=accepted||active.claimed||active.closed;
+    el('reply').hidden=!accepted||active.closed;
+    el('actions').hidden=!accepted||active.closed;
+    if (!active.assigned) {
+      el('messages').replaceChildren();
+      if(active.claimed||active.closed){
+        drafts.delete(active.id);retries.delete(active.id);el('draft').value='';
+      }
+      threadStatus(active.closed?'Conversation ended.':active.claimed?'Assigned to another agent':'');
+      return;
+    }
     const id=active.id;
-    const {messages}=await api(thread(id));
+    const {messages,recipients,closed,transfers}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
+    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
+    const picker=el('recipient');
+    if(JSON.stringify([...picker.options].slice(1).map(o=>o.value))!==JSON.stringify(recipients)||!picker.options.length){
+      const prior=picker.value;
+      picker.replaceChildren(new Option(tr('Choose an agent'),''),
+        ...recipients.map(id=>new Option(id,id)));
+      if(recipients.includes(prior)) picker.value=prior;
+    }
     const listMessages=el('messages');
     const pending=[];
     for (const m of messages) {
@@ -110,8 +171,8 @@ async function refresh() {
         item.id='m-'+m.id;
         listMessages.append(item);
       }
-      const label=(m.role==='agent'?'You: ':'Visitor: ')+m.text+
-        (m.role==='agent'?(m.displayed?' · Displayed to visitor':' · Accepted by local service'):'');
+      const label=tr(m.role==='agent'?'You: ':'Visitor: ')+m.text+
+        (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')):'');
       if (item.textContent!==label) item.textContent=label;
       if (m.role==='visitor'&&!m.displayed) pending.push(m.id);
     }
@@ -119,7 +180,7 @@ async function refresh() {
   } catch (err) {
     if (token!==activeToken) return;
     if (err.status===401) signedOut('Session expired. Sign in again.');
-    else if (!busy) el('status').textContent='Local service unavailable. Unconfirmed replies are not marked delivered.';
+    else if (!busy) say('Local service unavailable. Unconfirmed replies are not marked delivered.');
   } finally {refreshBusy=false;}
 }
 el('login').addEventListener('submit',async e=>{
@@ -130,16 +191,16 @@ el('login').addEventListener('submit',async e=>{
     remember();
     el('code').value='';
     signedIn(result);
-    el('status').textContent='';
+    say('');
     await refresh();
-  } catch {el('status').textContent='Could not sign in. Check the local service and demo code.';}
+  } catch {say('Could not sign in. Check the local service and demo code.');}
 });
 el('accept').addEventListener('click',async ()=>{
   if (busy||!selected) return;
   busy=true;
   el('accept').disabled=true;
-  try {await api(thread(selected,'take'),{}); accepted=true; el('status').textContent='Conversation accepted.';}
-  catch {el('status').textContent='Could not accept the conversation.';}
+  try {await api(thread(selected,'take'),{}); accepted=true; say('Conversation accepted.');}
+  catch {say('Could not accept the conversation.');}
   finally {busy=false; el('accept').disabled=false; await refresh();}
 });
 el('reply').addEventListener('submit',async e=>{
@@ -153,15 +214,37 @@ el('reply').addEventListener('submit',async e=>{
   draft.readOnly=true;
   const button=el('reply').querySelector('button');
   button.disabled=true;
-  el('status').textContent='Sending…';
+  say('Sending…');
   try {
     await api(thread(id,'message'),{text,requestId});
     retries.delete(id);
     draft.value='';
-    el('status').textContent='Reply accepted by local service.';
-  } catch {el('status').textContent='Reply unconfirmed. Draft kept; not marked delivered.';}
+    say('Reply accepted by local service.');
+  } catch {say('Reply unconfirmed. Draft kept; not marked delivered.');}
   finally {busy=false; draft.readOnly=false; button.disabled=false; await refresh();}
 });
+async function lifecycle(action) {
+  if(busy||!selected||!accepted) return;
+  const data=action==='transfer'?{recipient:el('recipient').value}:{};
+  if(action==='transfer'&&!data.recipient) return;
+  busy=true;
+  el('transfer').disabled=el('end').disabled=true;
+  try{
+    await api(thread(selected,action),data);
+    el('reply').hidden=true;
+    el('actions').hidden=true;
+    drafts.delete(selected);retries.delete(selected);el('draft').value='';
+    if(action==='transfer'){accepted=false;el('messages').replaceChildren();}
+    say(action==='transfer'?'Conversation transferred.':'Conversation ended.');
+  }catch{say('Could not update the conversation.');}
+  finally{busy=false;el('transfer').disabled=el('end').disabled=false;await refresh();}
+}
+el('transfer').addEventListener('click',()=>void lifecycle('transfer'));
+el('end').addEventListener('click',()=>void lifecycle('close'));
+el('language').addEventListener('change',e=>{
+  lang=e.target.value;sessionStorage.setItem('mpango-agent-language',lang);localize();void refresh();
+});
+localize();
 el('logout').addEventListener('click',async()=>{
   if (!token||busy) return;
   busy=true;
@@ -180,7 +263,7 @@ async function restore() {
   } catch (err) {
     if (prior!==token) return;
     if (err.status===401) signedOut('Session expired. Sign in again.');
-    else el('status').textContent='Local service unavailable. Waiting to restore your session.';
+    else say('Local service unavailable. Waiting to restore your session.');
   }
 }
 const login=e=>{if(token&&el('workspace').hidden){e.preventDefault();e.stopImmediatePropagation();}};

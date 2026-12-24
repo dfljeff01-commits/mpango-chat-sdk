@@ -12,7 +12,7 @@
     if (document.referrer && new URL(document.referrer).origin !== origin) return;
   } catch { return; }
   const app = config.get("appId");
-  const human = app === "local_html" || app === "local_react" || app === "local_harbor";
+  const human = app === "local_html" || app === "local_react" || app === "local_harbor" || app === "local_handoff";
   if (window.parent === window || (!human && app !== "public_demo") ||
       !document.querySelector('link[rel="stylesheet"]')?.sheet) return;
 
@@ -23,21 +23,65 @@
   const sendButton = get("send");
   const list = get("transcript");
   const status = get("status");
+  const sw = {
+    "Language":"Lugha", "Chat with us":"Zungumza nasi", "Customer support":"Huduma kwa wateja",
+    "Close chat":"Funga mazungumzo", "Conversation":"Mazungumzo", "Message":"Ujumbe",
+    "Compose message":"Andika ujumbe", "Write a message…":"Andika ujumbe…", "Send":"Tuma",
+    "Loading local chat…":"Inapakia mazungumzo ya ndani…",
+    "Local human support · Use fictional data only":"Huduma ya moja kwa moja ya ndani · Tumia data ya kubuni tu",
+    "End visitor session":"Ondoka kwenye kipindi", "Start a new conversation":"Anzisha mazungumzo mapya",
+    "Conversation ended.":"Mazungumzo yamefungwa.", "Conversation transferred to another agent.":"Mazungumzo yamehamishiwa mhudumu mwingine.",
+    "Visitor session ended.":"Kipindi cha mgeni kimeisha.", "Visitor session ended. Start a new conversation.":"Kipindi kimeisha. Anzisha mazungumzo mapya.",
+    "Visitor session cleared here. Service could not confirm revocation.":"Kipindi kimeondolewa hapa. Huduma haikuweza kuthibitisha kuwa kimebatilishwa.",
+    "Sending to local service…":"Inatuma kwa huduma ya ndani…", "Accepted by local service.":"Huduma ya ndani imepokea ujumbe.",
+    "Message unconfirmed. Draft kept; not marked delivered.":"Ujumbe haujathibitishwa. Rasimu imehifadhiwa; haujawekwa alama ya kufikishwa.",
+    "Local service unavailable. No new delivery confirmed.":"Huduma ya ndani haipatikani. Hakuna ujumbe mpya uliothibitishwa kufikishwa.",
+    "HUMAN SUPPORT":"MHUDUMU", "YOU · DISPLAYED TO AGENT":"WEWE · UMEONYESHWA KWA MHUDUMU",
+    "YOU · ACCEPTED BY LOCAL SERVICE":"WEWE · UMEPOKELEWA NA HUDUMA YA NDANI"
+  };
+  let lang=config.get("locale")==="sw"?"sw":"en", statusKey="", closed=false, transfers=0;
+  const translate=key=>lang==="sw"?(sw[key]??key):key;
+  function say(key) {statusKey=key;status.textContent=translate(key);}
+  function presentation() {
+    if (!human) return;
+    document.documentElement.lang=lang;
+    get("locale-label").textContent=translate("Language");
+    get("language").value=lang;
+    if (launch.lastChild?.nodeType===Node.TEXT_NODE) launch.lastChild.nodeValue=" "+translate("Chat with us");
+    get("title").textContent=translate("Customer support");
+    get("close").setAttribute("aria-label",translate("Close chat"));
+    list.setAttribute("aria-label",translate("Conversation"));
+    get("compose").setAttribute("aria-label",translate("Compose message"));
+    input.labels[0].textContent=translate("Message");
+    input.placeholder=translate("Write a message…");
+    if(sendButton.lastChild?.nodeType===Node.TEXT_NODE) sendButton.lastChild.nodeValue=" "+translate("Send");
+    document.querySelector(".disclaimer").textContent=translate("Local human support · Use fictional data only");
+    get("leave").textContent=translate("End visitor session");
+    get("new").textContent=translate("Start a new conversation");
+    get("new").hidden=!closed;
+    get("compose").hidden=closed;
+    get("lifecycle").hidden=!closed&&!transfers;
+    get("lifecycle").textContent=closed?translate("Conversation ended."):transfers?translate("Conversation transferred to another agent."):"";
+    for (const label of rendered.values()) label.textContent=translate(label.dataset.key);
+    say(statusKey);
+  }
   let pending;
   let session, sending=false, reading=false, retry, leaving=false;
   const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
   function remember() {
     try {
-      if (session || input.value) sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value}));
+      if (session || input.value || lang!=="en") sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value,lang}));
       else sessionStorage.removeItem(sessionKey);
     } catch {}
   }
   function forget() {
     session=undefined;
     retry=undefined;
+    closed=false;transfers=0;
     input.value="";
     list.replaceChildren();
     rendered.clear();
+    presentation();
     remember();
   }
   const rendered = new Map();
@@ -47,6 +91,7 @@
       const saved=JSON.parse(sessionStorage.getItem(sessionKey));
       session=saved?.session;
       retry=saved?.retry;
+      if(saved?.lang) lang=saved.lang==="sw"?"sw":"en";
       input.value=saved?.draft??"";
     } catch {}
     input.addEventListener("input",remember);
@@ -58,11 +103,14 @@
       leave.disabled=true;
       const result=session?api("logout",{}):Promise.resolve();
       forget();
-      try {await result;status.textContent="Visitor session ended.";}
-      catch {status.textContent="Visitor session cleared here. Service could not confirm revocation.";}
+      try {await result;say("Visitor session ended.");}
+      catch {say("Visitor session cleared here. Service could not confirm revocation.");}
       finally {leave.disabled=false;leaving=false;}
     });
-    document.querySelector(".disclaimer").textContent = "Local human support · Use fictional data only";
+    get("locale").hidden=false;
+    get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
+    get("new").addEventListener("click",()=>{forget();say("");input.focus();});
+    presentation();
   }
   async function api(path, data) {
     const headers = session ? {Authorization:"Bearer "+session.token} : {};
@@ -80,15 +128,18 @@
       label = append(m.role==="agent"?"reply":"visitor",m.text,name);
       rendered.set(m.id,label);
     }
-    if (label.textContent!==name) label.textContent=name;
+    label.dataset.key=name;
+    if (label.textContent!==translate(name)) label.textContent=translate(name);
   }
   async function refreshHuman() {
     if (!session || reading || leaving || dialog.hidden || document.hidden) return;
     const prior=session;
     reading=true;
     try {
-      const {messages}=await api(thread());
+      const snapshot=await api(thread());
+      const {messages}=snapshot;
       if (prior!==session || dialog.hidden || document.hidden) return;
+      if (closed!==snapshot.closed || transfers!==snapshot.transfers) {closed=snapshot.closed;transfers=snapshot.transfers;presentation();}
       const seen=[];
       for (const m of messages) {
         renderMessage(m);
@@ -97,17 +148,17 @@
       if (seen.length) await api(thread("seen"),{ids:seen});
     } catch (err) {
       if (session!==prior || sending) return;
-      if (err.status===401) {forget();status.textContent="Visitor session ended. Start a new conversation.";}
-      else status.textContent="Local service unavailable. No new delivery confirmed.";
+      if (err.status===401) {forget();say("Visitor session ended. Start a new conversation.");}
+      else say("Local service unavailable. No new delivery confirmed.");
     } finally { reading=false; }
   }
   async function sendHuman() {
     const text=input.value;
-    if (sending || leaving || !text.trim() || text.length>500) return;
+    if (sending || leaving || closed || !text.trim() || text.length>500) return;
     sending=true;
     input.readOnly=true;
     sendButton.disabled=true;
-    status.textContent="Sending to local service…";
+    say("Sending to local service…");
     if (retry?.text!==text) retry={text,requestId:crypto.randomUUID()};
     try {
       if (!session) session=await api("visitor",{app,parent:origin});
@@ -116,9 +167,9 @@
       input.value="";
       retry=undefined;
       remember();
-      status.textContent="Accepted by local service.";
+      say("Accepted by local service.");
     } catch {
-      status.textContent="Message unconfirmed. Draft kept; not marked delivered.";
+      say("Message unconfirmed. Draft kept; not marked delivered.");
     } finally {
       sending=false;
       input.readOnly=false;

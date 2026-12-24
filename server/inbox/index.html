@@ -5,12 +5,19 @@
 <body>
 <h1>MPANGO CHAT agent inbox</h1>
 <p>Local demo · Fake data only</p>
+<label><span id="locale-label">Language</span> <select id="language" aria-labelledby="locale-label"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
 <form id="login"><label>Demo sign-in code <input id="code" type="password" required></label><button>Sign in</button></form>
 <section id="workspace" hidden>
   <p id="identity"></p><button id="logout" type="button">Sign out</button>
   <h2>Conversations</h2><ul id="conversations"></ul>
   <h2 id="current">No conversation selected</h2>
   <button id="accept" type="button" hidden>Accept conversation</button>
+  <p id="thread-status" aria-live="polite"></p>
+  <section id="actions" hidden>
+    <label><span id="recipient-label">Transfer to</span> <select id="recipient" aria-labelledby="recipient-label"></select></label>
+    <button id="transfer" type="button">Transfer conversation</button>
+    <button id="end" type="button">End conversation</button>
+  </section>
   <ol id="messages" aria-label="Conversation messages"></ol>
   <form id="reply" hidden><label>Reply <textarea maxlength="500" id="draft" required></textarea></label><button>Send reply</button></form>
 </section>

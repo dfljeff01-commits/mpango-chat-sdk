@@ -13,7 +13,7 @@
 
   const url = new URL(script.src);
   const id = script.dataset.appId ?? url.searchParams.get("appId");
-  const human = id === "local_html" || id === "local_react" || id === "local_harbor";
+  const human = id === "local_html" || id === "local_react" || id === "local_harbor" || id === "local_handoff";
   if ((!human && id !== "public_demo") || !["http:", "https:"].includes(location.protocol) ||
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;
@@ -23,6 +23,8 @@
   const src = new URL("/v1/frame.html", origin);
   src.searchParams.set("appId", id);
   src.searchParams.set("parentOrigin", location.origin);
+  const startsSw=human && (url.searchParams.get("locale")??script.dataset.locale)==="sw";
+  if(startsSw) src.searchParams.set("locale","sw");
 
   function element(name, className, label) {
     const node = document.createElement(name);
@@ -49,12 +51,13 @@
       css.rel = "stylesheet";
       css.href = new URL("/v1/shell.css", origin).href;
 
-      const fallback = element("button", "retry", "Chat unavailable · Retry");
+      const fallback = element("button", "retry", startsSw?"Mazungumzo hayapatikani · Jaribu tena":"Chat unavailable · Retry");
       fallback.type = "button";
       fallback.hidden = true;
-      fallback.setAttribute("aria-label", "Chat unavailable. Retry chat");
+      fallback.setAttribute("aria-label", startsSw?"Mazungumzo hayapatikani. Jaribu tena.":"Chat unavailable. Retry chat");
       const status = element("span", "sr-only");
       status.setAttribute("role", "status");
+      if(startsSw) host.lang="sw";
       root.append(css, fallback, status);
 
       let frame, interval, cssTimer, lastSeen, pendingFocus = false, ready = false;
@@ -76,7 +79,7 @@
         const focused = root.activeElement === frame || root.activeElement === fallback || mayReturnFocus();
         clearFrame();
         fallback.hidden = false;
-        status.textContent = "Chat unavailable. The rest of the website is still available.";
+        status.textContent = startsSw?"Mazungumzo hayapatikani. Tovuti bado inafanya kazi.":"Chat unavailable. The rest of the website is still available.";
         if (focused) fallback.focus();
       }
 
@@ -88,7 +91,7 @@
         clearFrame();
         pendingFocus = restoreFocus;
         fallback.hidden = true;
-        status.textContent = "";
+        status.textContent = human?(startsSw?"Inapakia mazungumzo ya ndani…":"Loading local chat…"):"";
         frame = element("iframe", "frame");
         frame.title = "MPANGO CHAT support";
         frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
@@ -124,6 +127,7 @@
           if (!ready && data.type === "ready") {
             frame.dataset.state = "closed";
             ready = true;
+            status.textContent = "";
             const restore = mayReturnFocus();
             pendingFocus = false;
             if (restore) {
