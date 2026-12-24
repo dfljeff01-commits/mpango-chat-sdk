@@ -12,7 +12,7 @@
     if (document.referrer && new URL(document.referrer).origin !== origin) return;
   } catch { return; }
   const app = config.get("appId");
-  const human = app === "local_html" || app === "local_react";
+  const human = app === "local_html" || app === "local_react" || app === "local_harbor";
   if (window.parent === window || (!human && app !== "public_demo") ||
       !document.querySelector('link[rel="stylesheet"]')?.sheet) return;
 
@@ -24,10 +24,44 @@
   const list = get("transcript");
   const status = get("status");
   let pending;
-  let session, sending=false, reading=false, retry;
+  let session, sending=false, reading=false, retry, leaving=false;
+  const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
+  function remember() {
+    try {
+      if (session || input.value) sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value}));
+      else sessionStorage.removeItem(sessionKey);
+    } catch {}
+  }
+  function forget() {
+    session=undefined;
+    retry=undefined;
+    input.value="";
+    list.replaceChildren();
+    rendered.clear();
+    remember();
+  }
   const rendered = new Map();
   if (human) {
     list.replaceChildren();
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(sessionKey));
+      session=saved?.session;
+      retry=saved?.retry;
+      input.value=saved?.draft??"";
+    } catch {}
+    input.addEventListener("input",remember);
+    const leave=get("leave");
+    leave.hidden=false;
+    leave.addEventListener("click",async()=>{
+      if (sending || leaving) return;
+      leaving=true;
+      leave.disabled=true;
+      const result=session?api("logout",{}):Promise.resolve();
+      forget();
+      try {await result;status.textContent="Visitor session ended.";}
+      catch {status.textContent="Visitor session cleared here. Service could not confirm revocation.";}
+      finally {leave.disabled=false;leaving=false;}
+    });
     document.querySelector(".disclaimer").textContent = "Local human support · Use fictional data only";
   }
   async function api(path, data) {
@@ -35,7 +69,7 @@
     if (data) headers["Content-Type"]="application/json";
     const response=await fetch("/api/"+path,{method:data?"POST":"GET",headers,
       body:data&&JSON.stringify(data),signal:AbortSignal.timeout(2500)});
-    if (!response.ok) throw new Error("Request failed");
+    if (!response.ok) throw Object.assign(new Error("Request failed"),{status:response.status});
     return response.json();
   }
   const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
@@ -49,24 +83,27 @@
     if (label.textContent!==name) label.textContent=name;
   }
   async function refreshHuman() {
-    if (!session || reading || dialog.hidden || document.hidden) return;
+    if (!session || reading || leaving || dialog.hidden || document.hidden) return;
+    const prior=session;
     reading=true;
     try {
       const {messages}=await api(thread());
-      if (dialog.hidden || document.hidden) return;
+      if (prior!==session || dialog.hidden || document.hidden) return;
       const seen=[];
       for (const m of messages) {
         renderMessage(m);
         if (m.role==="agent"&&!m.displayed) seen.push(m.id);
       }
       if (seen.length) await api(thread("seen"),{ids:seen});
-    } catch {
-      if (!sending) status.textContent="Local service unavailable. No new delivery confirmed.";
+    } catch (err) {
+      if (session!==prior || sending) return;
+      if (err.status===401) {forget();status.textContent="Visitor session ended. Start a new conversation.";}
+      else status.textContent="Local service unavailable. No new delivery confirmed.";
     } finally { reading=false; }
   }
   async function sendHuman() {
     const text=input.value;
-    if (sending || !text.trim() || text.length>500) return;
+    if (sending || leaving || !text.trim() || text.length>500) return;
     sending=true;
     input.readOnly=true;
     sendButton.disabled=true;
@@ -74,9 +111,11 @@
     if (retry?.text!==text) retry={text,requestId:crypto.randomUUID()};
     try {
       if (!session) session=await api("visitor",{app,parent:origin});
+      remember();
       await api(thread("message"),retry);
       input.value="";
       retry=undefined;
+      remember();
       status.textContent="Accepted by local service.";
     } catch {
       status.textContent="Message unconfirmed. Draft kept; not marked delivered.";

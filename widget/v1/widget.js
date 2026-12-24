@@ -13,7 +13,7 @@
 
   const url = new URL(script.src);
   const id = script.dataset.appId ?? url.searchParams.get("appId");
-  const human = id === "local_html" || id === "local_react";
+  const human = id === "local_html" || id === "local_react" || id === "local_harbor";
   if ((!human && id !== "public_demo") || !["http:", "https:"].includes(location.protocol) ||
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;

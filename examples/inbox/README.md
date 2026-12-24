@@ -9,16 +9,22 @@ service, or an AI model. A simulated reply is never generated in human mode.
 Use Node.js 24. From the repository root, run `npm ci --prefix examples/react`.
 In three terminals, start:
 
-1. `node server/inbox/serve.mjs` — agent inbox: <http://127.0.0.1:4184/inbox>.
-   The terminal prints a fresh, synthetic sign-in code. Enter it only in that
-   inbox; do not put it in a customer page, configuration file or screenshot.
-2. `node examples/inbox/serve.mjs` — HTML shop: <http://127.0.0.1:4183/>.
+1. Set `CHAT_STATE_FILE` to a writable path **outside the repository**, then run
+   `node server/inbox/serve.mjs` — agent inbox: <http://127.0.0.1:4184/inbox>.
+   Example on a POSIX shell: `CHAT_STATE_FILE=/tmp/mpango-demo/state.json node server/inbox/serve.mjs`.
+   The terminal prints synthetic agent codes. Enter a code only in the inbox.
+   Do not publish codes, screenshots of them, or the state file. Keep one inbox
+   process per state file.
+2. `node examples/inbox/serve.mjs` — Cedar HTML: <http://127.0.0.1:4183/>; Harbor HTML: <http://127.0.0.1:4183/harbor>.
 3. `node examples/react/serve.mjs` — React shop: <http://127.0.0.1:4175/human>.
 
-Stop each with Ctrl-C. Restart the inbox process to clear all conversations,
-tokens and sign-ins. Reload visitor pages and sign in again with the new code.
-Closing or remounting a visitor iframe starts a new visitor session; hide the
-chat with its close button to keep the current session.
+Stop each with Ctrl-C. With the same state file, restart the backend and
+refresh the same browser tabs to restore authorized history. To reset, stop
+the process and start with a new state path; existing tabs must start new
+sessions. Without `CHAT_STATE_FILE` the process is intentionally ephemeral
+and restarts empty. **End visitor session** and **Sign out** clear local
+state. When online they also revoke the server-side token; an offline
+sign-out explicitly reports the unconfirmed revocation.
 
 ## Integrate this local example
 
@@ -34,7 +40,7 @@ The React demo uses the same hook as the simulation at `/`, with a different scr
 useMpangoChat("http://127.0.0.1:4184/v1/widget.js?appId=local_react&dock=left");
 ```
 
-The service binds the two sample app IDs to the exact loopback host origins
+The service binds the three sample app IDs to the exact loopback host origins
 listed in `server/inbox/serve.mjs`. The iframe is delivered by the service,
 so the shops need no message routes. The React example uses `dock=left`
 to keep its fixed lower-right Save button unobstructed on desktop. On narrow
@@ -51,18 +57,43 @@ the actual text. Reply from the agent, then answer again from that visitor
 and finish with another agent reply. The other shop should see none of those
 replies. Switch to its conversation and reply separately.
 
-**Accepted by local service** means the service stored the message in its
-in-memory conversation. **Displayed to agent/visitor** appears only after the
+**Accepted by local service** means the service stored the message. When a
+state file is configured, the success acknowledgment follows the file replacement. **Displayed to agent/visitor** appears only after the
 opposite open page renders the message and acknowledges it. This is not a
 human read receipt. Stop the inbox process without reloading the host and
 try another message. The draft stays in the input, the new message isn't
 marked delivered, and the React shop's Save button still works.
 
-A visitor session token only accesses its own conversation. The inbox requires
-the per-run agent code and accepting the conversation before replying. These
-are local demo controls, not production authentication: there is no durable
-storage, multi-tenant identity, account recovery, reconnect after process
-restart, deployed origin configuration, or external delivery.
+## Isolation matrix
+
+| Identity | Cedar HTML | Cedar React | Harbor HTML |
+| --- | --- | --- | --- |
+| Cedar Sales (first synthetic code) | Allowed | Allowed | Denied |
+| Cedar Shop Only | Allowed | Denied | Denied |
+| Harbor Support | Denied | Denied | Allowed |
+| Cedar Observer | Denied | Denied | Denied |
+| Visitor | Own conversation only | Own conversation only | Own conversation only |
+
+An allowed agent can list unread counts only within its app grants and must
+accept a conversation to read its transcript or reply. Conversation IDs and
+public app IDs are not credentials. Each guest token grants one conversation.
+Use separate browser contexts for two visitors to the same app. To test a
+company switch, sign out of Cedar then sign in as Harbor in the same tab;
+the Cedar history, drafts and unread list must not appear.
+
+If the service fails after storing a message but before acknowledging it,
+retry the unchanged draft. The original request ID is scoped to that
+conversation and sender role. The visitor retains the draft and retry ID in
+the same tab across refresh. An agent can retry the unchanged reply in the
+same signed-in page. If the text is edited, the next attempt is a new
+message. **Accepted** does not mean displayed, and **Displayed** does not
+mean a person read it. Nothing sends automatically on reconnect.
+
+This is a synthetic loopback demo, not production authentication or a
+production database. No external identity provider, multi-process storage,
+background message delivery, cross-device session resume or live data.
+It stores synthetic demo tokens and messages locally without encryption.
+Only process restart was tested, not host power failure or filesystem damage.
 
 ## Automated checks
 
@@ -74,7 +105,7 @@ compatible local Chromium binary through `CHROMIUM_PATH`. Run:
 PLAYWRIGHT_PACKAGE="$PWD/examples/react/node_modules/playwright" \
   node --test --test-concurrency=1 tests/widget/embed.test.mjs \
   tests/widget/host-regression.test.mjs tests/widget/react.test.mjs \
-  tests/widget/inbox.test.mjs
+  tests/widget/inbox.test.mjs tests/widget/isolation.test.mjs
 ```
 
 Stop any manually started examples before testing. Tests run their own
