@@ -3,10 +3,11 @@
   const script = document.currentScript;
   if (!script || !script.src) return;
 
+  const managed = script.dataset.mpangoManaged === "true";
   const origin = new URL(script.src).origin;
   const current = window.MpangoChat;
   if (current !== undefined) {
-    if (current?.version === "1.1.0" && current?.source === origin) current.init();
+    if (!managed && current?.version === "1.1.0" && current?.source === origin) current.init();
     return;
   }
 
@@ -173,5 +174,5 @@
   }
 
   window.MpangoChat = Object.freeze({ version: "1.1.0", source: origin, init, destroy });
-  init();
+  if (!managed) init();
 })();
