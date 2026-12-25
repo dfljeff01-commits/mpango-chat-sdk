@@ -5,6 +5,7 @@ const sw={
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
   "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
   "Automated assistant: ":"Msaidizi otomatiki: ", "Source":"Chanzo", "Human support requested.":"Mgeni ameomba msaada wa mhudumu.",
+  "Agent took over.":"Mhudumu amechukua mazungumzo.",
   "Selected":"Yaliyochaguliwa", "Accept conversation":"Pokea mazungumzo", "Conversation messages":"Ujumbe wa mazungumzo",
   "Reply":"Jibu", "Send reply":"Tuma jibu", "You: ":"Wewe: ", "Visitor: ":"Mgeni: ",
   "Unread":"Hazijasomwa", "Assigned to another agent":"Yamekabidhiwa mhudumu mwingine",
@@ -29,6 +30,14 @@ let lang=sessionStorage.getItem('mpango-agent-language')==='sw'?'sw':'en';
 let statusKey='', threadKey='';
 const tr=k=>lang==='sw'?(sw[k]??k):k;
 function say(k) {statusKey=k;el('status').textContent=tr(k);}
+let reasonKey='';
+function showReason(key){
+  reasonKey=key;
+  const node=el('takeover-reason');
+  node.hidden=!key;
+  const text=tr(key);
+  if(node.textContent!==text)node.textContent=text;
+}
 function threadStatus(k) {threadKey=k;el('thread-status').textContent=tr(k);}
 function localize() {
   document.documentElement.lang=lang;
@@ -46,7 +55,7 @@ function localize() {
   el('messages').setAttribute('aria-label',tr('Conversation messages'));
   el('current').textContent=selected?tr('Selected')+' '+selected:tr('No conversation selected');
   if(el('recipient').firstChild) el('recipient').firstChild.textContent=tr('Choose an agent');
-  say(statusKey);threadStatus(threadKey);
+  say(statusKey);threadStatus(threadKey);showReason(reasonKey);
 }
 const key='mpango-local-inbox-v1';
 const read=()=>{try{return JSON.parse(sessionStorage.getItem(key));}catch{return null;}};
@@ -83,7 +92,7 @@ function signedOut(text) {
   el('identity').textContent='';
   el('workspace').hidden=true;
   el('login').hidden=false;
-  el('actions').hidden=true;threadStatus('');say(text);
+  el('actions').hidden=true;threadStatus('');showReason('');say(text);
 }
 const drafts=new Map();
 const retries=new Map();
@@ -103,7 +112,7 @@ function select(id) {
   accepted=false;
   el('draft').value=drafts.get(id)??'';
   el('messages').replaceChildren();
-  el('actions').hidden=true;threadStatus('');
+  el('actions').hidden=true;threadStatus('');showReason('');
   el('reply').hidden=true;
   el('accept').hidden=true;
   el('current').textContent=tr('Selected')+' '+id;
@@ -155,13 +164,15 @@ async function refresh() {
       if(active.claimed||active.closed){
         drafts.delete(active.id);retries.delete(active.id);el('draft').value='';
       }
+      showReason('');
       threadStatus(active.closed?'Conversation ended.':active.claimed?'Assigned to another agent':'');
       return;
     }
     const id=active.id;
-    const {messages,recipients,closed,transfers,humanRequested}=await api(thread(id));
+    const {messages,recipients,closed,transfers,takeoverReason}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
-    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':humanRequested?'Human support requested.':'');
+    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
+    showReason(takeoverReason==='visitor_request'?'Human support requested.':takeoverReason==='agent_takeover'?'Agent took over.':'');
     const picker=el('recipient');
     if(JSON.stringify([...picker.options].slice(1).map(o=>o.value))!==JSON.stringify(recipients)||!picker.options.length){
       const prior=picker.value;

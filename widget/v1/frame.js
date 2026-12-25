@@ -39,12 +39,14 @@
     "Local service unavailable. No new delivery confirmed.":"Huduma ya ndani haipatikani. Hakuna ujumbe mpya uliothibitishwa kufikishwa.",
     "AUTOMATED ASSISTANT":"MSAIDIZI OTOMATIKI", "Source":"Chanzo",
     "Ask a human agent":"Omba msaada wa mhudumu",
+    "Waiting for a human agent.":"Unasubiri mhudumu.",
+    "A human agent has accepted this conversation.":"Mhudumu amepokea mazungumzo haya.",
     "Human support requested.":"Ombi la msaada wa mhudumu limepokelewa.",
     "Human support request not confirmed. Try again.":"Ombi la msaada halijathibitishwa. Jaribu tena.",
     "HUMAN SUPPORT":"MHUDUMU", "YOU · DISPLAYED TO AGENT":"WEWE · UMEONYESHWA KWA MHUDUMU",
     "YOU · ACCEPTED BY LOCAL SERVICE":"WEWE · UMEPOKELEWA NA HUDUMA YA NDANI"
   };
-  let lang=config.get("locale")==="sw"?"sw":"en", statusKey="", closed=false, transfers=0, humanRequested=false, assistantFallback=false;
+  let lang=config.get("locale")==="sw"?"sw":"en", statusKey="", closed=false, transfers=0, reception="";
   const translate=key=>lang==="sw"?(sw[key]??key):key;
   function say(key) {statusKey=key;status.textContent=translate(key);}
   function presentation() {
@@ -68,7 +70,13 @@
     get("lifecycle").hidden=!closed&&!transfers;
     get("lifecycle").textContent=closed?translate("Conversation ended."):transfers?translate("Conversation transferred to another agent."):"";
     humanRequest.textContent=translate("Ask a human agent");
-    humanRequest.hidden=!assistantFallback||humanRequested||closed;
+    humanRequest.hidden=closed||reception==="waiting"||reception==="received";
+    const receptionLabel=get("reception");
+    const receptionText=reception==="waiting"?"Waiting for a human agent.":
+      reception==="received"?"A human agent has accepted this conversation.":"";
+    const localized=translate(receptionText);
+    if(receptionLabel.textContent!==localized)receptionLabel.textContent=localized;
+    receptionLabel.hidden=!localized;
     for (const label of rendered.values()) {
       label.textContent=translate(label.dataset.key);
       const prefix=label.parentElement.querySelector('.source-prefix');
@@ -77,7 +85,7 @@
     say(statusKey);
   }
   let pending;
-  let session, sending=false, reading=false, retry, leaving=false;
+  let session, opening, sending=false, reading=false, retry, leaving=false, requesting=false;
   const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
   function remember() {
     try {
@@ -88,7 +96,7 @@
   function forget() {
     session=undefined;
     retry=undefined;
-    closed=false;transfers=0;humanRequested=false;assistantFallback=false;
+    closed=false;transfers=0;reception="";
     input.value="";
     list.replaceChildren();
     rendered.clear();
@@ -109,7 +117,7 @@
     const leave=get("leave");
     leave.hidden=false;
     leave.addEventListener("click",async()=>{
-      if (sending || leaving) return;
+      if (sending || leaving || requesting) return;
       leaving=true;
       leave.disabled=true;
       const result=session?api("logout",{}):Promise.resolve();
@@ -119,15 +127,18 @@
       finally {leave.disabled=false;leaving=false;}
     });
     humanRequest.addEventListener("click",async()=>{
-      if(!session||leaving||closed||humanRequested)return;
-      const prior=session;
-      humanRequest.disabled=true;
+      if(requesting||leaving||closed||reception==="waiting"||reception==="received")return;
+      requesting=true;humanRequest.disabled=true;
       try {
-        await api(thread("human"),{});
-        if(session===prior){humanRequested=true;presentation();say("Human support requested.");}
+        await ensureSession();
+        const result=await api(thread("human"),{});
+        reception=result.reception;presentation();say("Human support requested.");
       } catch {
-        if(session===prior)say("Human support request not confirmed. Try again.");
-      } finally {humanRequest.disabled=false;}
+        say("Human support request not confirmed. Try again.");
+      } finally {
+        requesting=false;humanRequest.disabled=false;
+        void refreshHuman();
+      }
     });
     get("locale").hidden=false;
     get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
@@ -141,6 +152,12 @@
       body:data&&JSON.stringify(data),signal:AbortSignal.timeout(2500)});
     if (!response.ok) throw Object.assign(new Error("Request failed"),{status:response.status});
     return response.json();
+  }
+  async function ensureSession(){
+    if(session)return;
+    if(!opening)opening=api("visitor",{app,parent:origin}).then(created=>{session=created;remember();})
+      .finally(()=>{opening=undefined;});
+    await opening;
   }
   const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
   function renderMessage(m) {
@@ -172,11 +189,14 @@
       const snapshot=await api(thread());
       const {messages}=snapshot;
       if (prior!==session || dialog.hidden || document.hidden) return;
-      const fallback=messages.some(m=>m.role==="assistant"&&m.kind==="fallback");
-      if (closed!==snapshot.closed || transfers!==snapshot.transfers ||
-          humanRequested!==snapshot.humanRequested || assistantFallback!==fallback){
+      if (closed!==snapshot.closed || transfers!==snapshot.transfers || reception!==snapshot.reception){
         closed=snapshot.closed;transfers=snapshot.transfers;
-        humanRequested=snapshot.humanRequested;assistantFallback=fallback;presentation();
+        // Do not replace an acknowledged human state with an older in-flight poll.
+        if(reception!=="closed" && !closed){
+          const progress={waiting:1,received:2};
+          if((progress[snapshot.reception]??0)>=(progress[reception]??0))reception=snapshot.reception;
+        }else if(closed)reception="closed";
+        presentation();
       }
       const seen=[];
       for (const m of messages) {
@@ -199,7 +219,7 @@
     say("Sending to local service…");
     if (retry?.text!==text) retry={text,requestId:crypto.randomUUID(),language:lang};
     try {
-      if (!session) session=await api("visitor",{app,parent:origin});
+      await ensureSession();
       remember();
       await api(thread("message"),retry);
       input.value="";

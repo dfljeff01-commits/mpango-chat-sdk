@@ -30,6 +30,14 @@ const apps = new Map([
   ['local_harbor',{org:'Harbor',parent:'http://127.0.0.1:4183'}]
 ]);
 const lookup=(object,key)=>Object.hasOwn(object,key) ? object[key] : undefined;
+// Waiting is a request, not evidence of an online or assigned agent.
+function reception(chat){
+  if(chat.closed)return 'closed';
+  if(chat.assignedTo)return 'received';
+  if(chat.humanRequested)return 'waiting';
+  return assistantEnabled?'assistant':'manual';
+}
+const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
 const root = new URL('../../', import.meta.url);
 const files = new Map([
@@ -54,7 +62,7 @@ async function body(req) {
 }
 const apiError = (res, code, error) => json(res,code,{error});
 
-export function startInbox({infer}={}) {
+export function startInbox({infer,assistantTimeoutMs}={}) {
 return createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
@@ -98,7 +106,7 @@ return createServer(async (req,res) => {
       mutate(next=>{next.agents[token]=account.id;});
       return json(res,200,{token,identity:account.id,org:account.org});
     }
-    await dispatch(req,res,path,method==='POST'?await body(req):undefined,infer);
+    await dispatch(req,res,path,method==='POST'?await body(req):undefined,{infer,timeoutMs:assistantTimeoutMs});
   } catch {
     if (!res.headersSent) apiError(res,400,'Request could not be processed');
     else res.end();
@@ -111,7 +119,7 @@ return createServer(async (req,res) => {
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)startInbox();
 
-async function dispatch(req,res,path,data,infer) {
+async function dispatch(req,res,path,data,assistantOptions) {
   const token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
   const account=state.accounts.find(a=>a.id===lookup(state.agents,token));
   const guestId=lookup(state.guests,token);
@@ -128,9 +136,9 @@ async function dispatch(req,res,path,data,infer) {
   if (path==='/api/inbox' && method==='GET') {
     if (!account) return apiError(res,401,'Sign in to the inbox');
     return json(res,200,{conversations:Object.values(state.conversations)
-      .filter(c=>authorized(account,c)&&c.messages.length).map(c=>({
+      .filter(c=>authorized(account,c)&&(c.messages.length||c.humanRequested)).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
-        humanRequested:Boolean(c.humanRequested),
+        humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
@@ -143,19 +151,28 @@ async function dispatch(req,res,path,data,infer) {
   if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
   if (method==='POST' && action==='take' && account) {
     if (chat.closed) return apiError(res,409,'Conversation ended');
-    if (chat.assignedTo!==account.id) mutate(next=>{next.conversations[id].assignedTo=account.id;});
+    if (chat.assignedTo!==account.id) mutate(next=>{
+      const current=next.conversations[id];
+      current.assignedTo=account.id;
+      current.takeoverReason??=current.humanRequested?'visitor_request':'agent_takeover';
+    });
     return json(res,200,{ok:true});
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages,closed:Boolean(chat.closed),transfers:chat.transfers??0,
-    humanRequested:Boolean(chat.humanRequested),
-    ...(account?{recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
+    humanRequested:Boolean(chat.humanRequested),reception:reception(chat),
+    ...(account?{takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
   if (action==='human') {
     if(account)return apiError(res,403,'Visitor action required');
     if(chat.closed)return apiError(res,409,'Conversation ended');
-    if(!chat.humanRequested)mutate(next=>{next.conversations[id].humanRequested=true;});
-    return json(res,200,{humanRequested:true});
+    if(!chat.humanRequested&&!chat.assignedTo)mutate(next=>{
+      const current=next.conversations[id];
+      current.humanRequested=true;
+      current.takeoverReason='visitor_request';
+    });
+    const active=lookup(state.conversations,id);
+    return json(res,200,{humanRequested:Boolean(active.humanRequested),reception:reception(active)});
   }
   if (action==='knowledge') {
     if (account) return apiError(res,403,'Visitor action required');
@@ -207,13 +224,13 @@ async function dispatch(req,res,path,data,infer) {
         return json(res,200,{message:prior});
       }
       let answer;
-      if(!account&&assistantEnabled&&!active.assignedTo&&!active.humanRequested){
+      if(!account&&reception(active)==='assistant'){
         const language=data.language==='sw'?'sw':'en';
-        const selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,{language,question:data.text}),{infer});
+        const selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,{language,question:data.text}),assistantOptions);
         active=lookup(state.conversations,id);
         if(lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
         if(!active||active.closed)return apiError(res,409,'Conversation ended');
-        if(!active.assignedTo&&!active.humanRequested){
+        if(reception(active)==='assistant'){
           answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
             text:selected.text??fallbackText[language]};
         }
@@ -221,9 +238,9 @@ async function dispatch(req,res,path,data,infer) {
       const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false};
       if(answer)answer.replyTo=message.id;
       mutate(next=>{
-        const messages=next.conversations[id].messages;
-        messages.push(message);
-        if(answer)messages.push(answer);
+        const current=next.conversations[id];
+        current.messages.push(message);
+        if(answer&&reception(current)==='assistant')current.messages.push(answer);
       });
       return json(res,201,{message});
     };

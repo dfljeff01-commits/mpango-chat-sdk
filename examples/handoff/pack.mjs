@@ -22,7 +22,7 @@ const files=[
  'packages/react/index.mjs','packages/react/package.json','server/inbox/index.html','server/inbox/inbox.mjs',
  'server/inbox/serve.mjs','server/inbox/state.mjs','server/inbox/knowledge.mjs','widget/v1/widget.js','widget/v1/shell.css',
  'widget/v1/frame.html','widget/v1/frame.css','widget/v1/frame.js',
- ...['embed','host-regression','react','inbox','isolation','handoff','waiting','dock','assistant'].map(s=>'tests/widget/'+s+'.test.mjs')
+ ...['embed','host-regression','react','inbox','isolation','handoff','waiting','dock','assistant','takeover'].map(s=>'tests/widget/'+s+'.test.mjs')
 ];
 for(const file of files){
   const target=join(dest,file);

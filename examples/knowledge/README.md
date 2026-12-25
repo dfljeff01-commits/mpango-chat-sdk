@@ -71,3 +71,13 @@ or modify the transcript. Support replies are not promised by a fallback.
 
 Run `node --test --test-concurrency=1 tests/inbox/*.test.mjs` for local service
 and selector tests, and the packaged browser suite for the full user flow.
+
+Visitors can request a person before sending any message, or later without
+restarting the conversation. **Waiting for a human agent** means the request
+is recorded, not that anyone is online. The status changes only when an agent
+accepts the conversation. The inbox retains the reason (visitor requested or
+agent took over) and the original transcript. While waiting or assigned, the
+service will not save a late automatic answer. Refreshing, restarting with the
+same state file, or transferring to another agent does not re-enable it.
+A new conversation follows its own settings. These are local single-process
+semantics; they do not claim external staffing or delivery.
