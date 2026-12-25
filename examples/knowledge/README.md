@@ -47,3 +47,27 @@ From the package root run `node --test tests/inbox/knowledge.test.mjs`.
 This verifies offline lookup behavior and the local service with three
 app contexts, config changes, restart, and manual support with the assistant off.
 Use synthetic sessions only, with nothing else on port 4184.
+
+## Try automated answers in the chat
+
+To enable the optional assistant for the local inbox, set **both**
+`CHAT_ASSISTANT=1` and `CHAT_KNOWLEDGE_FILE=/absolute/path/to/knowledge.json`
+when launching it. Without both, chat stays in manual mode. To try the three
+topics in the fixture, open the Cedar HTML shop on port 4183, choose English
+or Kiswahili, and ask about hours, delivery or returns. Each entry can include
+an optional `aliases` array (up to 20 strings) for common alternative wording.
+Only one published match in the conversation's app and language can be used.
+The original exact lookup described above is still available without
+automatic chat replies when only the catalog path is set.
+
+Automatic answers use the approved text verbatim and show the source and
+version. No model or external service is called. The service's replaceable
+selector can choose only an ID from a unique eligible entry; an unknown ID,
+empty result, unavailability or timeout never creates a new answer. When
+there is no reliable answer, **Ask a human agent** requests manual handling
+in the same thread and keeps the original question. Assistant output and
+agent replies are labeled separately and language changes do not translate
+or modify the transcript. Support replies are not promised by a fallback.
+
+Run `node --test --test-concurrency=1 tests/inbox/*.test.mjs` for local service
+and selector tests, and the packaged browser suite for the full user flow.

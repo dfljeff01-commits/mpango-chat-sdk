@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 
 const languages=new Set(['en','sw']);
 const statuses=new Set(['draft','published','disabled']);
@@ -17,24 +17,37 @@ export function parseKnowledge(text, apps) {
         !short(row.app,80)||apps.get(row.app)?.org!==row.org||
         !languages.has(row.language)||!statuses.has(row.status)||
         !short(row.question,500)||!normalize(row.question)||!short(row.answer,1500)||
-        !short(row.source,250)||!Number.isSafeInteger(row.version)||row.version<1)
+        !short(row.source,250)||
+        (row.aliases!==undefined&&(!Array.isArray(row.aliases)||row.aliases.length>20||
+          !row.aliases.every(a=>short(a,500)&&normalize(a))))||!Number.isSafeInteger(row.version)||row.version<1)
       throw new Error('Invalid knowledge entry');
     ids.add(row.id);
   }
   return doc.entries;
 }
 
-export function findKnowledge(entries, chat, {language,question}) {
+function evidence(entries, chat, {language,question}, aliases=false) {
+  if(!languages.has(language)||!short(question,500))return [];
   const key=normalize(question);
-  const matches=entries.filter(row=>row.org===chat.org&&row.app===chat.app&&
-    row.language===language&&row.status==='published'&&normalize(row.question)===key);
-  if(matches.length!==1)return {status:'no_answer'};
-  const {id,language:lang,answer,source,version}=matches[0];
-  return {status:'answer',entry:{id,language:lang,answer,source,version}};
+  if(!key)return [];
+  return entries.filter(row=>row.org===chat.org&&row.app===chat.app&&
+    row.language===language&&row.status==='published'&&
+    (normalize(row.question)===key||(aliases&&row.aliases?.some(alias=>normalize(alias)===key))))
+    .map(({id,language:lang,answer,source,version})=>({id,language:lang,answer,source,version}));
+}
+
+export function findKnowledge(entries, chat, data) {
+  const matches=evidence(entries,chat,data);
+  return matches.length===1?{status:'answer',entry:matches[0]}:{status:'no_answer'};
+}
+
+export function assistantEvidence(file, apps, chat, data) {
+  try {return evidence(parseKnowledge(readSnapshot(file),apps),chat,data,true);}
+  catch {return [];}
 }
 
 function readSnapshot(path) {
-  const fd=openSync(path,'r');
+  const fd=openSync(path,constants.O_RDONLY|constants.O_NONBLOCK);
   try {
     if(!fstatSync(fd).isFile())throw new Error('Knowledge config must be a file');
     const buf=Buffer.alloc(maxBytes+1);

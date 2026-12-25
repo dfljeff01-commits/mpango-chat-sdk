@@ -4,6 +4,7 @@ const sw={
   "Local demo · Fake data only":"Onyesho la ndani · Data ya kubuni tu",
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
   "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
+  "Automated assistant: ":"Msaidizi otomatiki: ", "Source":"Chanzo", "Human support requested.":"Mgeni ameomba msaada wa mhudumu.",
   "Selected":"Yaliyochaguliwa", "Accept conversation":"Pokea mazungumzo", "Conversation messages":"Ujumbe wa mazungumzo",
   "Reply":"Jibu", "Send reply":"Tuma jibu", "You: ":"Wewe: ", "Visitor: ":"Mgeni: ",
   "Unread":"Hazijasomwa", "Assigned to another agent":"Yamekabidhiwa mhudumu mwingine",
@@ -127,7 +128,7 @@ async function refresh() {
         entry.append(button);
         list.append(entry);
       }
-      entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):'');
+      entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):c.humanRequested?' · '+tr('Human support requested.'):'');
     }
     for (const e of [...list.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
     const active=conversations.find(c=>c.id===selected);
@@ -158,9 +159,9 @@ async function refresh() {
       return;
     }
     const id=active.id;
-    const {messages,recipients,closed,transfers}=await api(thread(id));
+    const {messages,recipients,closed,transfers,humanRequested}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
-    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
+    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':humanRequested?'Human support requested.':'');
     const picker=el('recipient');
     if(JSON.stringify([...picker.options].slice(1).map(o=>o.value))!==JSON.stringify(recipients)||!picker.options.length){
       const prior=picker.value;
@@ -177,8 +178,8 @@ async function refresh() {
         item.id='m-'+m.id;
         listMessages.append(item);
       }
-      const label=tr(m.role==='agent'?'You: ':'Visitor: ')+m.text+
-        (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')):'');
+      const label=tr(m.role==='assistant'?'Automated assistant: ':m.role==='agent'?'You: ':'Visitor: ')+m.text+
+        (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')):m.role==='assistant'&&m.source?' · '+tr('Source')+': '+m.source+' (v'+m.version+')':'');
       if (item.textContent!==label) item.textContent=label;
       if (m.role==='visitor'&&!m.displayed) pending.push(m.id);
     }

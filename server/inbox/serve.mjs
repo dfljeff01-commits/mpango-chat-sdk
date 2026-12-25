@@ -1,10 +1,26 @@
 import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { state, mutate } from './state.mjs';
-import { queryKnowledge } from './knowledge.mjs';
+import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
+
+import { decideReply } from './assistant.mjs';
 
 const knowledgeFile=process.env.CHAT_KNOWLEDGE_FILE;
+const assistantEnabled=Boolean(knowledgeFile && process.env.CHAT_ASSISTANT==='1');
+const guestWrites=new Map();
+async function orderedVisitorWrite(id, work) {
+  const prior=guestWrites.get(id)??Promise.resolve();
+  const current=prior.then(work,work);
+  guestWrites.set(id,current);
+  try {return await current;}
+  finally {if(guestWrites.get(id)===current)guestWrites.delete(id);}
+}
+const fallbackText={
+  en:'I don’t have a reliable answer. You can ask a human agent.',
+  sw:'Sina jibu la kuaminika. Unaweza kuomba msaada wa mhudumu.'
+};
 
 const service = 'http://127.0.0.1:4184';
 const apps = new Map([
@@ -38,7 +54,8 @@ async function body(req) {
 }
 const apiError = (res, code, error) => json(res,code,{error});
 
-createServer(async (req,res) => {
+export function startInbox({infer}={}) {
+return createServer(async (req,res) => {
   res.setHeader('Cache-Control','no-store');
   res.setHeader('X-Content-Type-Options','nosniff');
   res.setHeader('Referrer-Policy','no-referrer');
@@ -81,7 +98,7 @@ createServer(async (req,res) => {
       mutate(next=>{next.agents[token]=account.id;});
       return json(res,200,{token,identity:account.id,org:account.org});
     }
-    dispatch(req,res,path,method==='POST'?await body(req):undefined);
+    await dispatch(req,res,path,method==='POST'?await body(req):undefined,infer);
   } catch {
     if (!res.headersSent) apiError(res,400,'Request could not be processed');
     else res.end();
@@ -91,7 +108,10 @@ createServer(async (req,res) => {
   for (const a of state.accounts.slice(1)) console.log(a.id+' code: '+a.code);
 });
 
-function dispatch(req,res,path,data) {
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)startInbox();
+
+async function dispatch(req,res,path,data,infer) {
   const token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
   const account=state.accounts.find(a=>a.id===lookup(state.agents,token));
   const guestId=lookup(state.guests,token);
@@ -110,10 +130,11 @@ function dispatch(req,res,path,data) {
     return json(res,200,{conversations:Object.values(state.conversations)
       .filter(c=>authorized(account,c)&&c.messages.length).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
+        humanRequested:Boolean(c.humanRequested),
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
@@ -127,8 +148,15 @@ function dispatch(req,res,path,data) {
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages,closed:Boolean(chat.closed),transfers:chat.transfers??0,
+    humanRequested:Boolean(chat.humanRequested),
     ...(account?{recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if (action==='human') {
+    if(account)return apiError(res,403,'Visitor action required');
+    if(chat.closed)return apiError(res,409,'Conversation ended');
+    if(!chat.humanRequested)mutate(next=>{next.conversations[id].humanRequested=true;});
+    return json(res,200,{humanRequested:true});
+  }
   if (action==='knowledge') {
     if (account) return apiError(res,403,'Visitor action required');
     if (chat.closed) return apiError(res,409,'Conversation ended');
@@ -156,10 +184,11 @@ function dispatch(req,res,path,data) {
   if (action==='seen') {
     if (!Array.isArray(data?.ids)) return apiError(res,400,'Message IDs required');
     const ids=new Set(data.ids);
-    if (chat.messages.some(m=>m.role!==role&&!m.displayed&&ids.has(m.id))) {
+    const visibleToCaller=m=>account?m.role==='visitor':m.role==='agent'||m.role==='assistant';
+    if (chat.messages.some(m=>visibleToCaller(m)&&!m.displayed&&ids.has(m.id))) {
       mutate(next=>{
         for (const message of next.conversations[id].messages) {
-          if (message.role!==role && ids.has(message.id)) message.displayed=true;
+          if (visibleToCaller(message) && ids.has(message.id)) message.displayed=true;
         }
       });
     }
@@ -168,14 +197,37 @@ function dispatch(req,res,path,data) {
   if (action==='message') {
     if (typeof data?.text!=='string'||!data.text.trim()||data.text.length>500 ||
         typeof data.requestId!=='string'||!/^([0-9a-f-]{36})$/.test(data.requestId)) return apiError(res,400,'Invalid message');
-    const prior=chat.messages.find(m=>m.requestId===data.requestId&&m.role===role);
-    if (prior) {
-      if (prior.text!==data.text) return apiError(res,409,'Retry text changed');
-      return json(res,200,{message:prior});
-    }
-    const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false};
-    mutate(next=>{next.conversations[id].messages.push(message);});
-    return json(res,201,{message});
+    const save=async()=>{
+      let active=lookup(state.conversations,id);
+      if(!active||active.closed)return apiError(res,409,'Conversation ended');
+      if(!account&&lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
+      const prior=active.messages.find(m=>m.requestId===data.requestId&&m.role===role);
+      if(prior){
+        if(prior.text!==data.text)return apiError(res,409,'Retry text changed');
+        return json(res,200,{message:prior});
+      }
+      let answer;
+      if(!account&&assistantEnabled&&!active.assignedTo&&!active.humanRequested){
+        const language=data.language==='sw'?'sw':'en';
+        const selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,{language,question:data.text}),{infer});
+        active=lookup(state.conversations,id);
+        if(lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
+        if(!active||active.closed)return apiError(res,409,'Conversation ended');
+        if(!active.assignedTo&&!active.humanRequested){
+          answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
+            text:selected.text??fallbackText[language]};
+        }
+      }
+      const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false};
+      if(answer)answer.replyTo=message.id;
+      mutate(next=>{
+        const messages=next.conversations[id].messages;
+        messages.push(message);
+        if(answer)messages.push(answer);
+      });
+      return json(res,201,{message});
+    };
+    return !account&&assistantEnabled?await orderedVisitorWrite(id,save):await save();
   }
   return apiError(res,404,'Not found');
 }

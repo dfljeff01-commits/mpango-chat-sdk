@@ -23,6 +23,7 @@
   const sendButton = get("send");
   const list = get("transcript");
   const status = get("status");
+  const humanRequest=get("human-request");
   const sw = {
     "Language":"Lugha", "Chat with us":"Zungumza nasi", "Customer support":"Huduma kwa wateja",
     "Close chat":"Funga mazungumzo", "Conversation":"Mazungumzo", "Message":"Ujumbe",
@@ -36,10 +37,14 @@
     "Sending to local service…":"Inatuma kwa huduma ya ndani…", "Accepted by local service.":"Huduma ya ndani imepokea ujumbe.",
     "Message unconfirmed. Draft kept; not marked delivered.":"Ujumbe haujathibitishwa. Rasimu imehifadhiwa; haujawekwa alama ya kufikishwa.",
     "Local service unavailable. No new delivery confirmed.":"Huduma ya ndani haipatikani. Hakuna ujumbe mpya uliothibitishwa kufikishwa.",
+    "AUTOMATED ASSISTANT":"MSAIDIZI OTOMATIKI", "Source":"Chanzo",
+    "Ask a human agent":"Omba msaada wa mhudumu",
+    "Human support requested.":"Ombi la msaada wa mhudumu limepokelewa.",
+    "Human support request not confirmed. Try again.":"Ombi la msaada halijathibitishwa. Jaribu tena.",
     "HUMAN SUPPORT":"MHUDUMU", "YOU · DISPLAYED TO AGENT":"WEWE · UMEONYESHWA KWA MHUDUMU",
     "YOU · ACCEPTED BY LOCAL SERVICE":"WEWE · UMEPOKELEWA NA HUDUMA YA NDANI"
   };
-  let lang=config.get("locale")==="sw"?"sw":"en", statusKey="", closed=false, transfers=0;
+  let lang=config.get("locale")==="sw"?"sw":"en", statusKey="", closed=false, transfers=0, humanRequested=false, assistantFallback=false;
   const translate=key=>lang==="sw"?(sw[key]??key):key;
   function say(key) {statusKey=key;status.textContent=translate(key);}
   function presentation() {
@@ -62,7 +67,13 @@
     get("compose").hidden=closed;
     get("lifecycle").hidden=!closed&&!transfers;
     get("lifecycle").textContent=closed?translate("Conversation ended."):transfers?translate("Conversation transferred to another agent."):"";
-    for (const label of rendered.values()) label.textContent=translate(label.dataset.key);
+    humanRequest.textContent=translate("Ask a human agent");
+    humanRequest.hidden=!assistantFallback||humanRequested||closed;
+    for (const label of rendered.values()) {
+      label.textContent=translate(label.dataset.key);
+      const prefix=label.parentElement.querySelector('.source-prefix');
+      if(prefix)prefix.textContent=translate("Source")+": ";
+    }
     say(statusKey);
   }
   let pending;
@@ -77,7 +88,7 @@
   function forget() {
     session=undefined;
     retry=undefined;
-    closed=false;transfers=0;
+    closed=false;transfers=0;humanRequested=false;assistantFallback=false;
     input.value="";
     list.replaceChildren();
     rendered.clear();
@@ -107,6 +118,17 @@
       catch {say("Visitor session cleared here. Service could not confirm revocation.");}
       finally {leave.disabled=false;leaving=false;}
     });
+    humanRequest.addEventListener("click",async()=>{
+      if(!session||leaving||closed||humanRequested)return;
+      const prior=session;
+      humanRequest.disabled=true;
+      try {
+        await api(thread("human"),{});
+        if(session===prior){humanRequested=true;presentation();say("Human support requested.");}
+      } catch {
+        if(session===prior)say("Human support request not confirmed. Try again.");
+      } finally {humanRequest.disabled=false;}
+    });
     get("locale").hidden=false;
     get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
     get("new").addEventListener("click",()=>{forget();say("");input.focus();});
@@ -122,10 +144,21 @@
   }
   const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
   function renderMessage(m) {
-    const name = m.role==="agent"?"HUMAN SUPPORT":m.displayed?"YOU · DISPLAYED TO AGENT":"YOU · ACCEPTED BY LOCAL SERVICE";
+    const name = m.role==="assistant"?"AUTOMATED ASSISTANT":m.role==="agent"?"HUMAN SUPPORT":m.displayed?"YOU · DISPLAYED TO AGENT":"YOU · ACCEPTED BY LOCAL SERVICE";
     let label = rendered.get(m.id);
     if (!label) {
-      label = append(m.role==="agent"?"reply":"visitor",m.text,name);
+      label = append(m.role==="visitor"?"visitor":"reply",m.text,name);
+      if(m.role==="assistant"){
+        label.parentElement.dataset.speaker="assistant";
+        label.parentElement.querySelector('p').lang=m.language;
+        if(m.source){
+          const citation=document.createElement("small"), prefix=document.createElement("span");
+          prefix.className="source-prefix";
+          prefix.textContent=translate("Source")+": ";
+          citation.append(prefix,document.createTextNode(m.source+" (v"+m.version+")"));
+          label.parentElement.append(citation);
+        }
+      }
       rendered.set(m.id,label);
     }
     label.dataset.key=name;
@@ -139,11 +172,16 @@
       const snapshot=await api(thread());
       const {messages}=snapshot;
       if (prior!==session || dialog.hidden || document.hidden) return;
-      if (closed!==snapshot.closed || transfers!==snapshot.transfers) {closed=snapshot.closed;transfers=snapshot.transfers;presentation();}
+      const fallback=messages.some(m=>m.role==="assistant"&&m.kind==="fallback");
+      if (closed!==snapshot.closed || transfers!==snapshot.transfers ||
+          humanRequested!==snapshot.humanRequested || assistantFallback!==fallback){
+        closed=snapshot.closed;transfers=snapshot.transfers;
+        humanRequested=snapshot.humanRequested;assistantFallback=fallback;presentation();
+      }
       const seen=[];
       for (const m of messages) {
         renderMessage(m);
-        if (m.role==="agent"&&!m.displayed) seen.push(m.id);
+        if ((m.role==="agent"||m.role==="assistant")&&!m.displayed) seen.push(m.id);
       }
       if (seen.length) await api(thread("seen"),{ids:seen});
     } catch (err) {
@@ -159,7 +197,7 @@
     input.readOnly=true;
     sendButton.disabled=true;
     say("Sending to local service…");
-    if (retry?.text!==text) retry={text,requestId:crypto.randomUUID()};
+    if (retry?.text!==text) retry={text,requestId:crypto.randomUUID(),language:lang};
     try {
       if (!session) session=await api("visitor",{app,parent:origin});
       remember();

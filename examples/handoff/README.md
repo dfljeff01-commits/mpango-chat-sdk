@@ -95,3 +95,7 @@ Swahili frame. Standalone hosts can choose the left corner by adding
 The optional [local bilingual knowledge catalog](../knowledge/README.md) is
 off by default. Verify it separately with `node --test tests/inbox/knowledge.test.mjs`
 while no other process is using port 4184.
+
+For the optional automatic assistant and publication steps, see the knowledge
+guide. Include `tests/inbox/*.test.mjs` with the browser suite for the
+assistant's offline selector and local service checks.
