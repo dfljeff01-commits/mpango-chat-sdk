@@ -1,5 +1,7 @@
 # MPANGO CHAT · local handoff quick start
 
+**For the V2 assistant, start with [the V2 quick start](V2-QUICKSTART.md).** The steps below are for the manual-chat handoff.
+
 **Local only.** Use fictional names and messages. No customer data, external
 platform, model, or deployment. Node.js 24 is required. Use only
 `127.0.0.1`. Before starting, free the ports you will use: inbox **4184**,

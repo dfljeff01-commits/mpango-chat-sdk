@@ -9,6 +9,10 @@ import { decideReply } from './assistant.mjs';
 
 const knowledgeFile=process.env.CHAT_KNOWLEDGE_FILE;
 const assistantEnabled=Boolean(knowledgeFile && process.env.CHAT_ASSISTANT==='1');
+// If provided, even an empty allowlist selects only its explicit app IDs.
+const assistantApps=process.env.CHAT_ASSISTANT_APPS===undefined?null:
+  new Set(process.env.CHAT_ASSISTANT_APPS.split(',').map(id=>id.trim()).filter(Boolean));
+const assistantFor=chat=>assistantEnabled&&(!assistantApps||assistantApps.has(chat.app));
 const guestWrites=new Map();
 async function orderedVisitorWrite(id, work) {
   const prior=guestWrites.get(id)??Promise.resolve();
@@ -35,7 +39,7 @@ function reception(chat){
   if(chat.closed)return 'closed';
   if(chat.assignedTo)return 'received';
   if(chat.humanRequested)return 'waiting';
-  return assistantEnabled?'assistant':'manual';
+  return assistantFor(chat)?'assistant':'manual';
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
@@ -244,7 +248,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
       });
       return json(res,201,{message});
     };
-    return !account&&assistantEnabled?await orderedVisitorWrite(id,save):await save();
+    return !account&&assistantFor(chat)?await orderedVisitorWrite(id,save):await save();
   }
   return apiError(res,404,'Not found');
 }

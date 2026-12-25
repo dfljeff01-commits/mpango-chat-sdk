@@ -52,7 +52,10 @@ Use synthetic sessions only, with nothing else on port 4184.
 
 To enable the optional assistant for the local inbox, set **both**
 `CHAT_ASSISTANT=1` and `CHAT_KNOWLEDGE_FILE=/absolute/path/to/knowledge.json`
-when launching it. Without both, chat stays in manual mode. To try the three
+when launching it. Without both, chat stays in manual mode. For a local
+rollout, also set `CHAT_ASSISTANT_APPS` to a comma-separated list of app IDs.
+Apps outside that list stay in manual mode. An explicit empty list selects
+none; omitting the variable preserves all-app demo behavior. To try the three
 topics in the fixture, open the Cedar HTML shop on port 4183, choose English
 or Kiswahili, and ask about hours, delivery or returns. Each entry can include
 an optional `aliases` array (up to 20 strings) for common alternative wording.
