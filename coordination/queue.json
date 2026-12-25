@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sequence": 6,
+  "sequence": 7,
   "repository": "dfljeff01-commits/mpango-chat-sdk",
   "jobs": [
     {
@@ -57,7 +57,7 @@
     ]
   },
   "program": {
-    "id": "chat2",
+    "id": "chat3",
     "enabled": true,
     "separateAuthors": true,
     "baseline": "6b6fa83ff560fb807547f89e08b4e785c2486c96",
@@ -71,40 +71,21 @@
     ],
     "stages": [
       {
-        "id": "isolation",
-        "title": "第三阶段续验 · 保留候选，补齐独立证据后再进入交接",
-        "MJ": [
-          "CTO 已独立复验原候选 35b1ee76521b31676384bb65272836d7b6c3a96e，完整文件树 e57381c570678172d8b218a888be4c9d20e7da7c。原 BLOCKED 保留。仅同树可引用 CTO 的本地证据，两个已通过阶段不重做。",
-          "仅 chat2-isolation-r1 首次交付。固定工具以 html-002 为技术父提交。核对控制库 origin/chat/result/mj/chat1-isolation-r1 为 35b1ee76521b31676384bb65272836d7b6c3a96e，origin/chat/result/lee/chat1-isolation-r1 为 54f1782191813082857d7ee0ac90f873d3dae502。只在本轮新建的干净 WORK 里执行 git restore --source=35b1ee76521b31676384bb65272836d7b6c3a96e --staged --worktree -- examples packages server tests widget\n随后核对 git write-tree 必须等于上述完整树，禁止手抄重写或修改产品。",
-          "按 examples/inbox/README.md 在本地合成环境串行重跑原五份测试。记录 C1 至 C4、实测数及未测范围。全部通过后将暂存内容整理为一个直接基于本轮 target 的提交，核对 HEAD 的树和 PUBLISH 的 tree_sha 均等于指定值，按原连接器流程复交。只有上传回读确认才算交付。",
-          "若 Lee 报告实际功能缺陷，后续修订从当轮 target 直接修复，禁止再次还原旧树。代码变化后必须对新树重跑全部回归，旧证据不能沿用。遇到权限或证据缺口仍交 BLOCKED。"
-        ],
-        "LEE": [
-          "CTO 已独立复验原候选 35b1ee76521b31676384bb65272836d7b6c3a96e，完整文件树 e57381c570678172d8b218a888be4c9d20e7da7c。原 BLOCKED 保留。仅同树可引用 CTO 的本地证据，两个已通过阶段不重做。",
-          "只验证本轮 WORK 的新 MJ 完整提交。自行核对 git rev-parse HEAD 和 git rev-parse HEAD^{tree}（参数需按本机语法加引号）。从控制目录读取本次已验签远端版本的 decision.verification 和旧回执。使用 desk status 返回的 dispatch 完整提交号查看对应的 coordination/queue.json，不要读取固定工具目录里的旧队列。任何树不一致均不得借用 CTO 结果。",
-          "同树时按职责分工验收。CTO 负责既有合成权限矩阵和完整 30 项复跑。你负责独立检查 C1 断言与四组覆盖、用自建正常身份验证两企业和两应用各自收件箱、访客仅见本会话，核对本地记录、未读和页面。无需另行构造越权请求。复跑原 27 项及合法重试，自行验证刷新、重启、退出换号、断线恢复和重复发送后的实际记录数。可在隔离环境复跑整套既有功能测试。",
-          "新回执首行填本轮 ID 和本轮 MJ 新提交号。C1 和 C4 分开标注本机结果及引用的 CTO 同树实证，分别写清命令、计数和未亲测范围。必须有独立观察。若树改变，只能根据新树完整独立回归判断，无法补齐则 BLOCKED。实测缺陷报 FAIL，证据齐全才报 PASS。不得把他人结果写成本机运行。"
-        ],
-        "criteria": [
-          "隔离矩阵各组均有可用的合法对照。跨企业、跨应用、其他访客与无权坐席不能越权读历史、收实时消息或写入，拒绝后无新增记录。",
-          "有效会话刷新和本地服务重启后可恢复有序历史。退出、换号或切换企业后不显示上一身份的历史、草稿和未读。",
-          "服务端保存后中断确认，同一消息重试至少 3 次，最终只存一条、对端只显示一次、未读只增加一次。",
-          "断线期间不误报送达，恢复后可继续双向接待。原嵌入、收件箱及本阶段隔离与重连回归全部通过。"
-        ]
-      },
-      {
         "id": "handoff",
-        "title": "交付可由第三方独立接入的双语人工客服包",
+        "title": "第四阶段修订 · 英语与斯瓦希里语下的等待反馈和交接复验",
         "MJ": [
-          "继承 isolation 阶段获双方认可的实际候选。自主组织本地可复用接入包、配置示例和快速开始文档，覆盖从空白 HTML 与现有 React 页面接入到升级、移除和回退。",
-          "支持英语和斯瓦希里语的访客及坐席关键流程，含加载、断线、重试、转交与结束提示。语言切换不改写消息原文。",
-          "完成授权坐席间转交、原坐席停写、结束会话与重新咨询。说明谁能继续回复，明确访客可见状态及历史边界。",
-          "交付本地构建、安装、验收和清理命令，记录已知限制。仅用虚构数据与本地人工接待，不调用付费模型，不接官网或 ERP，不发布制品或部署。"
+          "仅 chat3-handoff-r1 的新 WORK 从 html-002 起步。核对控制库 origin/chat/result/mj/chat2-handoff-r1 为 0cc83f5f5a4c1db9bb8778440e9fff22322bb9d7，Lee 原回执为 b6738ffb44a154b16e0bb5cbbc1e0541edd9d339。先在本轮干净 WORK 执行 git restore --source=0cc83f5f5a4c1db9bb8778440e9fff22322bb9d7 --staged --worktree -- examples packages server tests widget\n核对 git write-tree 等于 3590c39cdd667f460c8694cdc3f921e918cda445 后才开始修正。以后修订从实际 target 接续，禁止重复还原。",
+          "以 0cc83f5f5a4c1db9bb8778440e9fff22322bb9d7 为对照，仅调整访客加载外壳、坐席页面、相关说明和新增测试，按需把新测试纳入打包白名单。禁止改后台、授权、存储、依赖、现有六份回归测试及调度。原测试 33 项不得跳过或放宽。",
+          "先复现，再修正 C3。用空白 HTML 分别直接以 en、sw 启动，延迟 frame.html 约 1.1 秒。慢加载和重试时给可见且可读屏的当前语言提示，就绪清除，失败保留同语言可操作重试。不遮挡宿主操作、不抢焦点，快速成功避免闪烁。实测桌面与窄屏宿主输入及保存。",
+          "坐席页分别选英、斯语，延迟正常登录和有会话时刷新恢复。清楚显示正在登录或正在恢复，避免重复提交或把无效登录表单留给用户。成功清除等待，失败时有准确提示与可恢复操作。请自行决定实现。新增独立测试覆盖两种语言直接启动及两端等待、完成和失败，保留转交与结束原语义。",
+          "从新包实跑原 33 项与全部新增用例，另验 React 升降级、移除。修正快速开始的端口占用说明和演示账号表，补列 local_handoff 与 cedar-handoff。报告本版树、相较对照的改动、原版观察、逐项实测和未测。C4 由原有本地合成用例复核，C5 报实际文件数、清理和全量结果。仅全部满足才报 DONE。"
         ],
         "LEE": [
-          "先审查依赖和启动代码，随后用全新目录扮演第三方，仅按一页说明接入自建宿主。记录取得配置到首次双向接待的实际用时、卡点和额外帮助。",
-          "独立验证两种语言、两名授权坐席和一名无权坐席的转交、关闭及再次咨询。复测网络恢复和身份切换，核对旧坐席实际写入结果。",
-          "从本地制品复验安装与移除，运行全部回归。上传命令、计时方式、结果、限制和最短复现，区分自动化计时与真人体验。"
+          "以 0cc83f5f5a4c1db9bb8778440e9fff22322bb9d7 为对照，仅调整访客加载外壳、坐席页面、相关说明和新增测试，按需把新测试纳入打包白名单。禁止改后台、授权、存储、依赖、现有六份回归测试及调度。原测试 33 项不得跳过或放宽。",
+          "先在控制目录根据 desk status 返回的 dispatch 读取该版本签名 queue.json 的 decision。对 WORK 精确提交与原候选做完整差异核对。先审查包、依赖和启动代码。仅用新目录和合成数据，独立按一页说明接入空白 HTML，计时至亲见双向接待。验证 React 升级、回退与移除。",
+          "重点单测 C3。分别直接以英、斯两语首开，延迟首次加载与重试，核对可见文字、读屏状态、就绪清除、宿主点击与焦点。坐席分别延迟正常登录及刷新恢复，看是否提示、能否重复提交、失败能否恢复。用不同合成原文重测断线重试、转交、结束、再咨询，核对两端记录与实际计数。",
+          "验收分工。优先在新包跑完整现有及新增回归。无需自创越权请求。若不能亲跑既有拒绝场景，须核对 decision.verification.fixedBackend 四个文件与原候选完全一致、实际运行包中相应文件也一致、无新后台路径或依赖变更，才可引用 CTO 对未变服务端的拒绝证据。仍须独立验证本版的正常双语转交、原坐席停写、新坐席回复、结束和新会话，亲跑 27 项历史正常回归、合法重试与全部新增用例。明确列出实测范围。",
+          "新树的全量结果只能来自新树。核对 MJ 本轮打包文件与完整回归计数，结合独立实测，C4 和 C5 分列自己、MJ 和 CTO 各自证据。严禁把旧 33 项成绩作为新包成绩。发现实际缺陷报 FAIL。服务端或原回归有变、不能核实关键证据报 BLOCKED。双方通过后停在 CTO 终验，不发布。"
         ],
         "criteria": [
           "本地服务就绪后，凭一页说明与公开配置，在空白 HTML 单脚本接入并完成双向人工接待，全程不超过 10 分钟。报告实测用时和是否需要帮助。",
@@ -117,9 +98,9 @@
     ]
   },
   "decision": {
-    "id": "isolation-review-01",
-    "dispatch": "e37f8516dbe1b6632500132f74be02556a2e5479",
-    "priorProgram": "chat1",
+    "id": "handoff-review-01",
+    "dispatch": "4c6b89bca4e7d56bf71d0e493a4f3cc776a5b545",
+    "priorProgram": "chat2",
     "accepted": [
       {
         "id": "chat1-react-r1",
@@ -130,22 +111,35 @@
         "id": "chat1-inbox-r1",
         "candidate": "c9963d12e0e536af8b35c29a9dbf65868e4643c7",
         "receipt": "9c31a66e68a68e9b7b949c78355d009644825e93"
+      },
+      {
+        "id": "chat2-isolation-r1",
+        "candidate": "602fa1d5d9ac2c787ed74261f9793ce8c1b0ac2a",
+        "receipt": "9a8fa1b9005a13f34cd384a36df2a6fc5d633f01"
       }
     ],
     "blocked": {
-      "id": "chat1-isolation-r1",
-      "candidate": "35b1ee76521b31676384bb65272836d7b6c3a96e",
-      "tree": "e57381c570678172d8b218a888be4c9d20e7da7c",
-      "receipt": "54f1782191813082857d7ee0ac90f873d3dae502"
+      "id": "chat2-handoff-r1",
+      "candidate": "0cc83f5f5a4c1db9bb8778440e9fff22322bb9d7",
+      "tree": "3590c39cdd667f460c8694cdc3f921e918cda445",
+      "receipt": "b6738ffb44a154b16e0bb5cbbc1e0541edd9d339"
     },
-    "verdict": "保留 Lee 原 BLOCKED 和全部历史。CTO 在原候选上独立复跑了原有的本地权限回归和其余测试，确认本地验收所需的服务端记录。仅在候选树完全一致时复用本次证据。由 MJ 复交同一文件树、Lee 独立核验新回执并补正常业务实测。双方通过后继续原第四阶段。",
+    "verdict": "前三阶段保留通过。第四阶段 C4、C5 在本候选已由 CTO 复核，原 BLOCKED 保留。C3 独立补测发现双语加载提示缺失，退回前端小修，未通过终验。仅限原范围内的加载、重试、恢复反馈及配套测试和说明，不重做后台。",
     "verification": {
-      "scope": "Windows 本地回环，隔离临时目录、筛选环境、合成数据，非生产验收",
-      "runtime": "Node 22.17.1, Playwright 1.62.0, Chromium 151.0.7922.34, React 18.3.1",
-      "run": "node --test --test-concurrency=1 tests/widget/embed.test.mjs tests/widget/host-regression.test.mjs tests/widget/react.test.mjs tests/widget/inbox.test.mjs tests/widget/isolation.test.mjs",
-      "results": "30 PASS, 0 FAIL, 0 SKIP, 95.62 s。C1 四组合法对照、服务端拒绝、记录不变、收件箱轮询均通过。重启及切换身份通过。C3 重试三次，独立观察到持久化目标记录始终为 1，未读 1 到 0。",
-      "suiteLogSha256": "76489f98e83e2402820b26b6f48d4d4a44b69cf033758fb11441c1e6abbff28a",
-      "countsLogSha256": "8270fdf248d62474efd4ec29402928dedc54f29243e19f4fde23d061d46bf687"
+      "scope": "Windows 本地回环，仅合成数据。按白名单新建包，36 个文件与候选逐字节一致。锁定依赖离线安装。",
+      "runtime": "Node 24.22.1, Playwright 1.62.0, Chromium 151.0.7922.34, React 18.3.1",
+      "run": "node --test --test-reporter=tap --test-concurrency=1 tests/widget/embed.test.mjs tests/widget/host-regression.test.mjs tests/widget/react.test.mjs tests/widget/inbox.test.mjs tests/widget/isolation.test.mjs tests/widget/handoff.test.mjs",
+      "results": "33 PASS，0 FAIL，0 SKIP，109.97 秒。空白 HTML 到看到人工回复的自动化计时 2.74 秒。React 旧版、升级、移除、回退通过。英、斯双语转交后原坐席及无权坐席写入均为 403，关闭后写入为 409，新会话独立。四组隔离回归通过。",
+      "additional": "另测两种语言各延迟 1100 毫秒。访客加载说明仅有 1×1 像素的读屏节点，iframe 隐藏，普通视图无等待文案。坐席登录与刷新恢复时状态为空，仍显示可用登录按钮，工作区不可见。放行后均可正常进入。此项没有包含在 33 个既有用例内。",
+      "suiteLogSha256": "ee32de138b3ecca73b16ed706906fc8e237f2eb3aa275e6effc68398b54add40",
+      "transitionLogSha256": "14e3e43f9b439789e39acbdc657fd074a288201241afaf6b91169262198bc57f",
+      "loadingLogSha256": "678114494d16da6996931e164f7ef1e7401defb2f927a58a36e097c400902bd0",
+      "fixedBackend": {
+        "server/inbox/serve.mjs": "66d90deeae818639a3367076824e973c00d33589",
+        "server/inbox/state.mjs": "996c2f61f86d98793e352270aa43241733758fd6",
+        "tests/widget/isolation.test.mjs": "03f93ef71da8b8c9cacbbc4fd313ecfd4adbd370",
+        "tests/widget/handoff.test.mjs": "870444d0f521b52877504433886493f1a2687962"
+      }
     }
   }
 }
