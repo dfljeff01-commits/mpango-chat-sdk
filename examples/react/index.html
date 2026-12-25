@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>React host | MPANGO CHAT</title>
+<style>
+body {font:1rem/1.5 system-ui,sans-serif;margin:1.25rem;color:#16304a}
+h1 {font-size:1.45rem} button,input {font:inherit;padding:.35rem}
+nav {display:flex;gap:.5rem;flex-wrap:wrap}
+#save {position:fixed;right:35px;bottom:25px;width:96px;height:42px;z-index:10}
+</style>
+<script src="/react.js"></script>
+<script src="/react-dom.js"></script>
+<script type="importmap">{"imports":{"react":"/react-bridge.mjs"}}</script>
+<script type="module" src="/app.mjs"></script>
+</head>
+<body data-chat="enabled"><div id="app"></div></body>
+</html>

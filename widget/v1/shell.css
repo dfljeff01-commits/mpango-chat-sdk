@@ -24,3 +24,22 @@
     height:min(620px, calc(100vh - 20px)); height:min(620px, calc(100dvh - 20px));
   }
 }
+
+/* Hosts with a fixed lower-right action can opt into the other corner. */
+:host([data-dock=left]) { inset: auto auto 20px 20px !important; }
+@media (max-width: 480px) {
+  :host([data-dock=left]) {
+    inset:auto auto max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left)) !important;
+  }
+}
+
+
+/* Only human mode uses the delayed visual notice. No surface intercepts input. */
+.waiting {
+  position:absolute; right:0; bottom:70px; pointer-events:none;
+  width:max-content; max-width:calc(100vw - 40px); box-sizing:border-box;
+  border:1px solid #bfcdd6; border-radius:12px; padding:8px 12px;
+  background:#fff; color:#173243; font:600 14px/1.4 system-ui,sans-serif;
+}
+.waiting[hidden], .sr-only[hidden] { display:none; }
+.retry.human-retry { margin-bottom:64px; }
