@@ -13,12 +13,13 @@ await mkdir(dest,{mode:0o700});
 const files=[
  'examples/handoff/host.mjs','examples/handoff/check-react-transition.mjs','examples/handoff/pack.mjs','examples/handoff/README.md',
  'examples/inbox/README.md','examples/inbox/serve.mjs',
+ 'examples/knowledge/README.md','examples/knowledge/sample.json','tests/inbox/knowledge.test.mjs',
  'examples/plain-html/README.md','examples/plain-html/serve.mjs','examples/plain-html/index.html',
  'examples/plain-html/host.css','examples/plain-html/contact.html','examples/plain-html/request-received.html',
  'examples/react/README.md','examples/react/index.html','examples/react/app.mjs','examples/react/package.json',
  'examples/react/package-lock.json','examples/react/serve.mjs','examples/react/react-bridge.mjs',
  'packages/react/index.mjs','packages/react/package.json','server/inbox/index.html','server/inbox/inbox.mjs',
- 'server/inbox/serve.mjs','server/inbox/state.mjs','widget/v1/widget.js','widget/v1/shell.css',
+ 'server/inbox/serve.mjs','server/inbox/state.mjs','server/inbox/knowledge.mjs','widget/v1/widget.js','widget/v1/shell.css',
  'widget/v1/frame.html','widget/v1/frame.css','widget/v1/frame.js',
  ...['embed','host-regression','react','inbox','isolation','handoff','waiting','dock'].map(s=>'tests/widget/'+s+'.test.mjs')
 ];

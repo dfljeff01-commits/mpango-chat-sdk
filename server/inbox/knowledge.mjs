@@ -1,0 +1,61 @@
+import { closeSync, fstatSync, openSync, readSync } from 'node:fs';
+
+const languages=new Set(['en','sw']);
+const statuses=new Set(['draft','published','disabled']);
+const maxBytes=128*1024;
+const short=(s,max)=>typeof s==='string'&&s.length<=max&&Boolean(s.trim());
+const normalize=s=>s.normalize('NFKC').trim().toLowerCase().replace(/\s+/gu,' ').replace(/[?.!]+$/u,'').trim();
+
+// Validate the whole snapshot before making any of it visible.
+export function parseKnowledge(text, apps) {
+  const doc=JSON.parse(text);
+  if(doc?.schema!==1||!Array.isArray(doc.entries)||doc.entries.length>500)
+    throw new Error('Invalid knowledge document');
+  const ids=new Set();
+  for(const row of doc.entries){
+    if(!row||!short(row.id,80)||ids.has(row.id)||!short(row.org,80)||
+        !short(row.app,80)||apps.get(row.app)?.org!==row.org||
+        !languages.has(row.language)||!statuses.has(row.status)||
+        !short(row.question,500)||!normalize(row.question)||!short(row.answer,1500)||
+        !short(row.source,250)||!Number.isSafeInteger(row.version)||row.version<1)
+      throw new Error('Invalid knowledge entry');
+    ids.add(row.id);
+  }
+  return doc.entries;
+}
+
+export function findKnowledge(entries, chat, {language,question}) {
+  const key=normalize(question);
+  const matches=entries.filter(row=>row.org===chat.org&&row.app===chat.app&&
+    row.language===language&&row.status==='published'&&normalize(row.question)===key);
+  if(matches.length!==1)return {status:'no_answer'};
+  const {id,language:lang,answer,source,version}=matches[0];
+  return {status:'answer',entry:{id,language:lang,answer,source,version}};
+}
+
+function readSnapshot(path) {
+  const fd=openSync(path,'r');
+  try {
+    if(!fstatSync(fd).isFile())throw new Error('Knowledge config must be a file');
+    const buf=Buffer.alloc(maxBytes+1);
+    let n=0;
+    while(n<buf.length){
+      const read=readSync(fd,buf,n,buf.length-n,null);
+      if(!read)break;
+      n+=read;
+    }
+    if(n>maxBytes)throw new Error('Knowledge file too large');
+    return new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,n));
+  } finally {closeSync(fd);}
+}
+
+// Only used after the service resolves the caller's exact conversation.
+// One fresh snapshot per lookup; unreadable/invalid changes fail closed.
+export function queryKnowledge(file, apps, chat, data) {
+  if(!file)return {status:'disabled'};
+  if(!languages.has(data?.language)||!short(data?.question,500)||!normalize(data.question))
+    return {status:'invalid'};
+  try {
+    return findKnowledge(parseKnowledge(readSnapshot(file),apps),chat,data);
+  } catch {return {status:'no_answer'};}
+}

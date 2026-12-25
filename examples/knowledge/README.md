@@ -1,0 +1,49 @@
+# Local bilingual knowledge catalog
+
+The assistant is off unless the inbox process is started with
+`CHAT_KNOWLEDGE_FILE`. This stage supplies the server catalog and a visitor
+conversation lookup, not an automatic reply or a new chat control. Manual
+support and the standalone simulation remain available with no configuration.
+
+## Configure and publish (fictional data only)
+
+1. Copy `examples/knowledge/sample.json` into a private directory outside the
+   checkout. Restrict write access to the local operator. Do not put the
+   live configuration under a public web root. Keep a known-good copy.
+2. Run `CHAT_KNOWLEDGE_FILE=/absolute/path/to/knowledge.json node server/inbox/serve.mjs`.
+   To persist conversation sessions through a restart, keep using the same
+   private `CHAT_STATE_FILE` as in the handoff demo. Neither file is a static
+   asset or part of a newly built package.
+3. Edit a temporary sibling of the config, then atomically rename it over the
+   configured path. Each lookup reads that snapshot; no restart and no host
+   embed change are needed. New entries can start as `draft`. Set
+   `published` to make an entry visible. To revise, keep the entry ID, update
+   the answer and source, and increment the version. Set `disabled` to stop
+   serving it. To roll back, atomically replace the active file with the
+   known-good copy. Restart without `CHAT_KNOWLEDGE_FILE` to turn it off.
+
+The schema is `{ "schema": 1, "entries": [...] }`. Each row has a unique
+`id`, `org`, `app`, `language` (`en` or `sw`), `question`, `answer`,
+`source` (a human-readable citation), integer `version` starting at 1,
+and `status` (`draft`, `published`, or `disabled`). Keep the operator
+file under 128 KiB and at most 500 entries. Malformed or unreadable snapshots
+provide no answer; they do not interrupt manual chat. The schema is local and
+the operator maintains backups; it is not a hosted admin or audit service.
+
+## Query and verify
+
+A confirmed visitor session can POST `{ "language": "en", "question":
+"When are you open?" }` to its own `/api/conversation/:id/knowledge`
+on the local service, with the existing guest bearer and origin rules.
+The service takes the company and app from that session's stored conversation,
+not from the request body. One exact normalized match (case, whitespace, final
+question punctuation) in the requested language returns just that entry's
+answer, ID, language, source and version. A missing translation, missing item
+or two published matches returns `no_answer`, never another app's answer.
+The entry is treated as literal data and not sent as a chat message. There is
+no catalog listing or fallback language.
+
+From the package root run `node --test tests/inbox/knowledge.test.mjs`.
+This verifies offline lookup behavior and the local service with three
+app contexts, config changes, restart, and manual support with the assistant off.
+Use synthetic sessions only, with nothing else on port 4184.

@@ -2,6 +2,9 @@ import { createServer } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { state, mutate } from './state.mjs';
+import { queryKnowledge } from './knowledge.mjs';
+
+const knowledgeFile=process.env.CHAT_KNOWLEDGE_FILE;
 
 const service = 'http://127.0.0.1:4184';
 const apps = new Map([
@@ -110,7 +113,7 @@ function dispatch(req,res,path,data) {
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
@@ -126,6 +129,13 @@ function dispatch(req,res,path,data) {
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages,closed:Boolean(chat.closed),transfers:chat.transfers??0,
     ...(account?{recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if (action==='knowledge') {
+    if (account) return apiError(res,403,'Visitor action required');
+    if (chat.closed) return apiError(res,409,'Conversation ended');
+    const result=queryKnowledge(knowledgeFile,apps,chat,data);
+    if (result.status==='invalid') return apiError(res,400,'Invalid knowledge query');
+    return json(res,200,result);
+  }
   if (action==='transfer'||action==='close'||action==='message') {
     if (chat.closed) return apiError(res,409,'Conversation ended');
   }

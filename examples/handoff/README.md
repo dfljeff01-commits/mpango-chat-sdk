@@ -91,3 +91,7 @@ the text) for both dock positions, both supported languages, and 390px/1280px
 viewports. The React human example is covered with its left dock and a delayed
 Swahili frame. Standalone hosts can choose the left corner by adding
 `?dock=left` to the widget script URL; the default is the right corner.
+
+The optional [local bilingual knowledge catalog](../knowledge/README.md) is
+off by default. Verify it separately with `node --test tests/inbox/knowledge.test.mjs`
+while no other process is using port 4184.
