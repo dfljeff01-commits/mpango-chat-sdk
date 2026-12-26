@@ -1,0 +1,248 @@
+const by=id=>document.getElementById(id);
+const notice=text=>{by('notice').textContent=text;};
+const session=()=>({controller:new AbortController(),token:undefined});
+let scope=session();
+const owns=owner=>owner===scope;
+function signedOut(message){
+  const previous=scope;
+  scope=session();
+  previous.controller.abort();
+  const form=by('create');
+  form.reset();
+  form.querySelector('button').disabled=false;
+  form.elements.team.replaceChildren();
+  form.elements.backup.replaceChildren();
+  by('login').reset();
+  by('login').querySelector('button').disabled=false;
+  const filter=by('usage-filter');
+  const today=new Date().toISOString().slice(0,10);
+  filter.elements.app.replaceChildren();
+  filter.elements.from.value=filter.elements.to.value=today;
+  by('usage-data').replaceChildren();by('usage-status').textContent='';
+  by('usage').hidden=true;by('usage-open').setAttribute('aria-expanded','false');
+  by('shop').textContent='';by('apps').replaceChildren();
+  by('workspace').hidden=true;by('login').hidden=false;
+  notice(message);
+}
+async function api(owner,path,data){
+  if(!owns(owner))throw Error('Setup session changed.');
+  const headers=owner.token?{Authorization:'Bearer '+owner.token}:{};
+  if(data)headers['Content-Type']='application/json';
+  const response=await fetch('/api/setup/'+path,{method:data?'POST':'GET',headers,
+    body:data&&JSON.stringify(data),signal:AbortSignal.any([owner.controller.signal,AbortSignal.timeout(2500)])});
+  if(!owns(owner))throw Error('Setup session changed.');
+  if(response.status===401&&owner.token){
+    signedOut('Setup session expired. Sign in again.');
+    throw Error('Setup session expired.');
+  }
+  const result=await response.json();
+  if(!owns(owner))throw Error('Setup session changed.');
+  if(!response.ok)throw Error(result.error);
+  return result;
+}
+function el(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
+const brandLabels={title:'Brand name',en:'English welcome',sw:'Kiswahili welcome',color:'Theme color',dock:'Dock direction'};
+function brandEditor(owner,initial,heading){
+  let row=initial;
+  const section=el('details'), summary=el('summary','Brand settings');
+  section.append(summary);
+  function render(){
+    const current=row.brandHistory.at(-1);
+    heading.textContent=current.values.title;
+    const hint=el('p','Preview is private. Save draft before publishing. Visitors see published changes when they reload. Restoring a version keeps messages and receiving group unchanged.');
+    const form=el('form'), inputs={};
+    for(const key of Object.keys(brandLabels)){
+      const label=el('label',brandLabels[key]+' ');
+      const input=el(key==='dock'?'select':key==='title'||key==='color'?'input':'textarea');
+      input.name=key;input.required=true;
+      if(key==='dock')input.append(new Option('Right','right'),new Option('Left','left'));
+      else if(key==='color')input.type='color';
+      else input.maxLength=key==='title'?80:480;
+      input.value=(row.brandDraft??current.values)[key];
+      label.append(input);form.append(label);inputs[key]=input;
+    }
+    const button=(text)=>{const node=el('button',text);node.type='button';return node;};
+    const save=el('button','Save draft'), publish=button('Publish saved draft');
+    const stored=row.brandDraft;
+    const getValues=()=>Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value]));
+    const published=el('p','Published version '+current.version);
+    const width=el('label','Preview width '), size=el('select');
+    size.append(new Option('Phone','phone'),new Option('Desktop','desktop'));width.append(size);
+    const language=el('label','Preview in '), lang=el('select');
+    lang.append(new Option('English','en'),new Option('Kiswahili','sw'));lang.value=row.locale;language.append(lang);
+    const preview=el('div'), bubble=el('div'), title=el('strong'), welcome=el('p'), launcher=el('span');
+    preview.className='brand-preview';bubble.className='brand-bubble';launcher.className='brand-launcher';
+    bubble.append(title,welcome,launcher);preview.append(bubble);
+    function updatePreview(){
+      const values=getValues();
+      preview.dataset.size=size.value;preview.dataset.dock=values.dock;
+      bubble.lang=lang.value;title.textContent=values.title;welcome.textContent=values[lang.value];
+      launcher.textContent=lang.value==='en'?'Chat with us':'Zungumza nasi';
+      const luminance=[1,3,5].map(i=>parseInt(values.color.slice(i,i+2),16)/255)
+        .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+        .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+      preview.style.setProperty('--brand',values.color);
+      preview.style.setProperty('--ink',luminance>.179?'#000':'#fff');
+      publish.disabled=!stored||Object.keys(inputs).some(key=>values[key]!==stored[key]);
+    }
+    form.oninput=updatePreview;size.onchange=updatePreview;lang.onchange=updatePreview;
+    async function change(action,extra,success){
+      const active=document.activeElement;
+      const controls=[...section.querySelectorAll('button,input,select,textarea')];
+      controls.forEach(c=>c.disabled=true);
+      try{
+        row=await api(owner,'brand',{id:row.id,revision:row.brandRevision??0,action,...extra});
+        if(owns(owner)){render();summary.focus();notice(success);}
+      }catch(err){
+        if(owns(owner)){controls.forEach(c=>c.disabled=false);updatePreview();active?.focus();notice(err.message);}
+      }
+    }
+    form.onsubmit=e=>{e.preventDefault();void change('save',{values:getValues()},'Draft saved. Visitors still see the published version.');};
+    publish.onclick=()=>void change('publish',{},'Brand published. Visitors can reload the same website.');
+    form.append(save,publish);
+    const log=el('ol');log.setAttribute('aria-label','Brand version history');
+    for(const record of [...row.brandHistory].reverse()){
+      const line=el('li','Version '+record.version+' · '+row.id+' · '+(record.actor??'Initial setup')+
+        (record.at?' · '+record.at:'')+' · '+(record.action==='restore'?'Restored from '+record.restoredFrom+' · ':'')+
+        (record.changed.map(key=>brandLabels[key]).join(', ')||'Initial settings'));
+      if(record!==current){
+        const restore=button('Restore version '+record.version);
+        restore.onclick=()=>void change('restore',{version:record.version},'Earlier brand restored as a new published version.');
+        line.append(' ',restore);
+      }
+      log.append(line);
+    }
+    section.replaceChildren(summary,hint,published,form,width,language,preview,el('h4','Version history'),log);
+    updatePreview();
+  }
+  render();return section;
+}
+const metrics={
+  newConversations:['New conversations','First visitor message or request; opening the widget alone does not count.'],
+  waitingEntries:['New entries into the human queue','First time waiting for a human on this conversation.'],
+  trialInquiries:['Confirmed trial inquiries','One visitor-confirmed inquiry per conversation; not the preview.'],
+  followUps:['Follow-ups marked','First agent follow-up mark; does not mean a reply was seen.']
+};
+const usageFilter=by('usage-filter');
+let usageRun=0;
+async function showUsage(){
+  const run=++usageRun, owner=scope, output=by('usage-data'), status=by('usage-status');
+  output.replaceChildren();status.textContent='Loading usage…';
+  try{
+    const data=await api(owner,'usage?'+new URLSearchParams(new FormData(usageFilter)));
+    if(run!==usageRun||!owns(owner))return;
+    status.textContent=data.undated?'Some older conversations lack timestamps and may not appear in date totals.':'';
+    output.append(el('h3','Activity in selected UTC dates'));
+    const totals=el('dl');
+    for(const [key,[title,description]] of Object.entries(metrics)){
+      totals.append(el('dt',title),el('dd',String(data.counts[key])),el('dd',description));
+    }
+    output.append(totals,el('h3','Current work queue'));
+    output.append(el('p','Waiting for an agent now: '+data.current.waiting),
+      el('p','Open trial inquiries not marked followed up: '+data.current.trialToFollow));
+    const queue=el('ul');queue.setAttribute('aria-label','Active conversations');
+    for(const c of data.tasks){
+      const row=el('li',c.app+' · '+c.id+' · '+
+        (c.waiting?'Waiting for an agent':'Accepted by an agent')+' · '+c.unread+' unread visitor messages'+
+        (c.trial?' · Trial submitted · '+(c.followedUp?'Marked followed up':'Not marked followed up'):'')+
+        (c.replied?' · Replied in chat · '+(c.displayed?'Latest reply shown in chat':'Latest reply not yet shown'):' · No agent reply yet')+
+        ' · '+(c.enabled?'Agent: '+c.team:'Application disabled; enable it before responding')+' · ');
+      if(c.enabled){
+        const link=el('a','Open in agent inbox');link.href='/inbox?conversation='+encodeURIComponent(c.id);row.append(link);
+        row.append(' (authorized agent sign-in required)');
+      }
+      queue.append(row);
+    }
+    output.append(data.tasks.length?queue:el('p','No active conversations for this selection.'));
+    const history=el('details'), heading=el('summary','Event details for selected dates ('+data.events.length+')');
+    const list=el('ul');list.setAttribute('aria-label','Usage events');
+    for(const event of data.events)list.append(el('li',event.at+' · '+event.app+' · '+event.conversation+' · '+metrics[event.type][0]));
+    history.append(heading,data.events.length?list:el('p','No recorded activity on these dates.'));
+    output.append(history);
+  }catch(err){
+    if(run===usageRun&&owns(owner))status.textContent=err.message;
+  }
+}
+usageFilter.onsubmit=e=>{e.preventDefault();void showUsage();};
+by('usage-open').onclick=()=>{
+  const panel=by('usage');
+  panel.hidden=!panel.hidden;
+  by('usage-open').setAttribute('aria-expanded',String(!panel.hidden));
+  if(scope.token&&!panel.hidden)void showUsage();
+};
+async function refresh(owner){
+  const {org,teams,apps}=await api(owner,'apps');
+  if(!owns(owner))return;
+  by('shop').textContent='Shop: '+org;
+  const select=by('create').elements.team, saved=select.value;
+  select.replaceChildren(...teams.map(team=>new Option(team,team)));
+  if(teams.includes(saved))select.value=saved;
+  const backup=by('create').elements.backup, oldBackup=backup.value;
+  backup.replaceChildren(new Option('No backup',''),...teams.map(team=>new Option(team,team)));
+  if(teams.includes(oldBackup))backup.value=oldBackup;
+  const usageApps=usageFilter.elements.app, oldApp=usageApps.value;
+  usageApps.replaceChildren(new Option('All my applications',''),...apps.map(row=>new Option(row.brandHistory.at(-1).values.title+' ('+row.id+')',row.id)));
+  if(apps.some(row=>row.id===oldApp))usageApps.value=oldApp;
+  if(!by('usage').hidden)void showUsage();
+  by('apps').replaceChildren(...apps.map(row=>{
+    const card=el('article'), heading=el('h3',row.title);card.append(heading,el('p',row.origin+' · '+row.team+' · '+row.locale),
+      el('p',row.enabled?'Enabled':'Preview / disabled'));
+    const toggle=el('button',row.enabled?'Disable application':'Enable application');
+    toggle.onclick=async()=>{
+      toggle.disabled=true;
+      try{
+        await api(owner,'availability',{id:row.id,enabled:!row.enabled});await refresh(owner);
+        if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
+      }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
+    };
+    card.append(toggle);
+    for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
+      const wrapper=el('label',label), textarea=el('textarea');
+      textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
+      const copy=el('button','Copy '+label);
+      copy.onclick=async()=>{
+        if(!owns(owner))return;
+        try{await navigator.clipboard.writeText(code);if(owns(owner))notice(label+' copied.');}
+        catch{if(owns(owner)){textarea.focus();textarea.select();notice('Code selected. Copy it with your keyboard.');}}
+      };
+      card.append(wrapper,copy);
+    }
+    card.append(brandEditor(owner,row,heading));
+    return card;
+  }));
+}
+signedOut('');
+by('login').onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.currentTarget, button=form.querySelector('button');
+  if(button.disabled)return;
+  const owner=scope, data=Object.fromEntries(new FormData(form));
+  form.reset();button.disabled=true;
+  try{
+    const result=await api(owner,'login',data);
+    if(!owns(owner))return;
+    owner.token=result.token;
+    await refresh(owner);
+    if(owns(owner)){by('workspace').hidden=false;form.hidden=true;notice('Signed in.');}
+  }catch(err){if(owns(owner))signedOut(err.message);}
+  finally{if(owns(owner))button.disabled=false;}
+};
+by('logout').onclick=()=>{
+  const {token}=scope;
+  signedOut('Signed out.');
+  if(token)void fetch('/api/setup/logout',{
+    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:'{}',signal:AbortSignal.timeout(2500)
+  }).catch(()=>{});
+};
+by('create').onsubmit=async e=>{
+  e.preventDefault();
+  const owner=scope,form=e.currentTarget,button=form.querySelector('button');
+  if(!owner.token||button.disabled)return;
+  button.disabled=true;
+  try{
+    await api(owner,'apps',Object.fromEntries(new FormData(form)));await refresh(owner);
+    if(owns(owner)){form.reset();notice('Preview created. Review the details before enabling.');}
+  }catch(err){if(owns(owner))notice(err.message);}
+  finally{if(owns(owner))button.disabled=false;}
+};

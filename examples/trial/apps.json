@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "apps": [
+    {"id":"orchard_overview","org":"orchard","title":"Orchard Wholesale Software","locale":"en","enabled":true,"assistant":false,"trial":true,"knowledgeScope":"orchard","parents":["http://127.0.0.1:4195"],"team":["orchard-trials"]},
+    {"id":"juniper_overview","org":"juniper","title":"Juniper Supply Tools","locale":"en","enabled":true,"assistant":false,"trial":true,"knowledgeScope":"juniper","parents":["http://127.0.0.1:4196"],"team":["juniper-trials"]}
+  ]
+}

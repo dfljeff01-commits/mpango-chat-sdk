@@ -1,0 +1,15 @@
+body { font: 1rem/1.5 system-ui,sans-serif; color:#172e3b; margin:1rem; }
+main { max-width:64rem; margin:auto; }
+article { border:1px solid #b7ceca; border-radius:.75rem; padding:1rem; margin:1rem 0; }
+label { display:block; margin:.4rem 0; }
+input, select, textarea, button { font:inherit; max-width:100%; }
+textarea { display:block; width:min(100%,40rem); box-sizing:border-box; }
+button { margin:.25rem .5rem .25rem 0; }
+summary { cursor:pointer; margin-top:1rem; }
+:focus-visible { outline:3px solid #00786b; outline-offset:2px; }
+.brand-preview { width:min(100%,32rem); border:1px solid #b7ceca; background:#f4f8f7; box-sizing:border-box; padding:.5rem; }
+.brand-preview[data-size=phone] { width:min(100%,19rem); }
+.brand-bubble { width:min(100%,15rem); margin-left:auto; background:white; overflow-wrap:anywhere; border-radius:.4rem; overflow:hidden; }
+.brand-preview[data-dock=left] .brand-bubble { margin-left:0; }
+.brand-bubble strong, .brand-launcher { display:block; padding:.4rem .6rem; color:var(--ink); background:var(--brand); }
+.brand-bubble p { max-height:6rem; overflow:auto; margin:.4rem .6rem; white-space:pre-wrap; }
