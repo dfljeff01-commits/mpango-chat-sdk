@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MPANGO CHAT application setup</title>
+<main>
+<h1>Set up your shop’s chat</h1>
+<p>Local rehearsal only. Use synthetic shop details.</p>
+<form id="login">
+<label>Administrator code <input name="passcode" type="password" autocomplete="off" required></label>
+<button>Sign in to setup</button>
+</form>
+<section id="workspace" hidden>
+<h2 id="shop"></h2>
+<button id="logout">Sign out</button>
+<form id="create">
+<h3>Create an application</h3>
+<label>Application name <input name="title" maxlength="80" required></label>
+<label>App ID <input name="slug" placeholder="shop-help" maxlength="30" required></label>
+<label>Site origin <input name="origin" placeholder="http://127.0.0.1:4201" required></label>
+<label>Receiving group <select name="team" required></select></label>
+<label>Language <select name="locale"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
+<button>Create preview</button>
+</form>
+<p>Copy the snippet to your own host. Preview and disabled apps do not accept new chats. Enable after reviewing the origin and receiving group. If the widget does not load, compare the browser’s exact origin with the one shown below; keep your existing support form available.</p>
+<section id="apps" aria-label="Your applications"></section>
+</section>
+<p id="notice" role="status"></p>
+</main>
+<script type="module" src="/setup.mjs"></script>
+</html>

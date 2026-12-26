@@ -1,4 +1,4 @@
-import { fixtureSeats } from './apps.mjs';
+import { fixtureSeats, setupOrganizations, mountManaged, apps } from './apps.mjs';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -31,6 +31,16 @@ function load() {
   }
 }
 export let state=load();
+if(setupOrganizations.size){
+  state.setupAdmins=Object.fromEntries([...setupOrganizations.keys()].map(org=>[org,state.setupAdmins?.[org]??randomUUID()]));
+  state.managedApps??=[];
+  for(const app of state.managedApps){
+    const seats=setupOrganizations.get(app.org);
+    if(!seats||!seats.includes(app.team)||apps.has(app.id))throw Error('Invalid saved setup application');
+    state.accounts.find(a=>a.id===app.team).apps.push(app.id);
+    mountManaged(app);
+  }
+}
 // Single writer. Swap memory only after a successful atomic replacement.
 // The local demo supports one backend process per file, not concurrent workers.
 export function mutate(fn) {

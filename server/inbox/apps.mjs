@@ -14,7 +14,7 @@ export const fixtureSeats=[
   {id:'cedar-handoff',org:'Cedar',apps:['local_html','local_react','local_handoff']}
 ];
 const slug=x=>typeof x==='string'&&/^[a-z][a-z0-9_-]{0,47}$/.test(x);
-function loopback(value){
+export function loopback(value){
   const u=new URL(value);
   if(u.origin!==value||!u.port||u.hostname!=='127.0.0.1'||u.origin===localService||u.protocol!=='http:')
     throw Error('Expected an explicit http://127.0.0.1:PORT origin');
@@ -53,6 +53,15 @@ export function addConfiguredApps(file){
   }
 }
 if(process.env.CHAT_APPS_FILE)addConfiguredApps(process.env.CHAT_APPS_FILE);
+export const setupOrganizations=process.env.CHAT_SETUP==='1'&&process.env.CHAT_STATE_FILE ?
+  new Map([['alder',['alder-care','alder-orders']],['willow',['willow-care']]]) : new Map();
+for(const [org,seats] of setupOrganizations)for(const id of seats){
+  if(fixtureSeats.some(x=>x.id===id))throw Error('Setup fixture conflicts with a static seat');
+  fixtureSeats.push({id,org,apps:[]});
+}
+export function mountManaged(row){
+  apps.set(row.id,{...row,custom:true,assistant:false,trial:false,knowledgeScope:row.id,parents:[row.origin]});
+}
 
 export function embed(app){
   const row=apps.get(app);

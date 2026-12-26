@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
+import { setup } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
 
@@ -61,6 +62,8 @@ const presentMessage=({agentId,...message},account)=>{
 };
 const root = new URL('../../', import.meta.url);
 const files = new Map([
+  ['/setup', ['server/inbox/setup.html','text/html']],
+  ['/setup.mjs', ['server/inbox/setup-ui.mjs','text/javascript']],
   ['/inbox', ['server/inbox/index.html','text/html']],
   ['/inbox.mjs', ['server/inbox/inbox.mjs','text/javascript']],
   ...['widget.js','shell.css','frame.html','frame.js','frame.css'].map(file =>
@@ -129,7 +132,7 @@ return createServer(async (req,res) => {
     if (!path.startsWith('/api/')) {
       const file = files.get(path);
       if (method !== 'GET' || !file) return apiError(res,404,'Not found');
-      if (path === '/inbox') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      if (path === '/inbox'||path==='/setup') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       let content=await readFile(new URL(file[0],root),'utf8');
       if (path === '/v1/frame.html') {
         const app=url.searchParams.get('appId'), reg=apps.get(app);
@@ -147,6 +150,7 @@ return createServer(async (req,res) => {
         (method === 'POST' && (req.headers.origin !== service || req.headers['content-type'] !== 'application/json'))) {
       return apiError(res,403,'Invalid request origin or content type');
     }
+    if(path.startsWith('/api/setup/'))return await setup(req,res,path,{json,body,apiError});
     if(method==='GET'&&path==='/api/app-state'){
       const row=apps.get(url.searchParams.get('app')),parent=url.searchParams.get('parent');
       return json(res,200,{enabled:Boolean(row?.enabled&&row.parents.includes(parent))});
