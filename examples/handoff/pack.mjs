@@ -18,6 +18,8 @@ const files=[
  'tests/delivery/session.test.mjs','examples/session/README.md','examples/session/apps.json','examples/session/serve.mjs','examples/session/support.mjs',
  'tests/delivery/handover.test.mjs','tests/delivery/bridge.test.mjs',
  ...['QUICKSTART.md','CTO-CHECKLIST.md','apps.json','knowledge.json','host.mjs','blank.html'].map(f=>'examples/handover/'+f),
+ ...['MERCHANT.md','INTEGRATE.md','OPERATOR.md','verify.mjs'].map(f=>'examples/v3/'+f),
+ 'tests/delivery/v3-final.test.mjs',
  'tests/delivery/usage.test.mjs','tests/delivery/brand.test.mjs','tests/delivery/setup.test.mjs','examples/setup/README.md','examples/setup/access.mjs','examples/setup/host.mjs',
  'server/inbox/usage.mjs','server/inbox/setup.css','server/inbox/setup.html','server/inbox/setup.mjs','server/inbox/setup-ui.mjs',
  'tests/delivery/trial.test.mjs','examples/trial/README.md','examples/trial/apps.json','examples/trial/serve.mjs',
