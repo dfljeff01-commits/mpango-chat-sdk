@@ -36,9 +36,11 @@ export function addConfiguredApps(file){
       throw Error('Invalid application or receiving group');
     const parents=a.parents.map(loopback);
     if(new Set(parents).size!==parents.length)throw Error('Duplicate origin');
+    if(a.memberOrigin!==undefined&&(!parents.includes(a.memberOrigin)||a.trial||a.assistant))
+      throw Error('Member help needs a registered session authority and manual mode');
     known.add(a.id);
     const row={id:a.id,org:a.org,title:a.title,locale:a.locale,enabled:a.enabled,assistant:a.assistant,
-      knowledgeScope:a.knowledgeScope,trial:a.trial===true,parents,custom:true};
+      knowledgeScope:a.knowledgeScope,trial:a.trial===true,memberOrigin:a.memberOrigin,parents,custom:true};
     apps.set(a.id,row);
     for(const id of a.team){
       groups.set(id,a.org);
@@ -55,5 +57,6 @@ export function embed(app){
   if(!row?.custom)throw Error('Expected a configured application');
   const query=new URLSearchParams({appId:app,mode:'human',locale:row.locale});
   const url=localService+'/v1/widget.js?'+query;
-  return {html:'<script async src="'+url.replaceAll('&','&amp;')+'"></script>',react:url};
+  const member=row.memberOrigin?' data-mpango-session="/saas/chat-session"':'';
+  return {html:'<script async'+member+' src="'+url.replaceAll('&','&amp;')+'"></script>',react:url};
 }

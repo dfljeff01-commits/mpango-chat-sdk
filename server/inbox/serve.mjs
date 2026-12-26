@@ -17,7 +17,7 @@ function appActive(chat){
   const row=apps.get(chat.app);
   return Boolean(row?.enabled&&row.org===chat.org&&(!chat.parent||row.parents.includes(chat.parent)));
 }
-const assistantFor=chat=>assistantEnabled&&appActive(chat)&&apps.get(chat.app).assistant!==false&&
+const assistantFor=chat=>!chat.member&&assistantEnabled&&appActive(chat)&&apps.get(chat.app).assistant!==false&&
   (!assistantApps||assistantApps.has(chat.app));
 const guestWrites=new Map();
 function orderedVisitorWrite(id,work) {
@@ -81,6 +81,23 @@ async function body(req) {
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
 }
 const apiError = (res, code, error) => json(res,code,{error});
+const memberSlug=value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{0,47}$/.test(value);
+async function memberIdentity(req, row) {
+  const ticket=req.headers.authorization?.match(/^HostSession ([a-f0-9-]{36})$/)?.[1];
+  if(!ticket||!row?.memberOrigin)return {status:401};
+  try {
+    const response=await fetch(row.memberOrigin+'/chat-verify',{
+      method:'POST', redirect:'error', headers:{Authorization:'HostSession '+ticket,
+        'Content-Type':'application/json'}, body:JSON.stringify({app:row.id}), signal:AbortSignal.timeout(850)
+    });
+    if(response.status===401)return {status:401};
+    if(!response.ok)return {status:503};
+    const identity=await response.json();
+    if(identity?.app!==row.id||identity.org!==row.org||!memberSlug(identity.member))return {status:401};
+    return {member:identity.member};
+  }catch{return {status:503};}
+}
+const memberError=(res,status)=>apiError(res,status,status===401?'Sign in for member help':'Host identity unavailable');
 
 export function startInbox({infer,assistantTimeoutMs}={}) {
 return createServer(async (req,res) => {
@@ -102,7 +119,7 @@ return createServer(async (req,res) => {
         const parent=reg?.parents.includes(url.searchParams.get('parentOrigin'))?url.searchParams.get('parentOrigin'):null;
         res.setHeader('Content-Security-Policy',"frame-ancestors "+(parent??"'none'"));
         if(parent&&reg.custom){
-          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled,trial:reg.trial}));
+          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled,trial:reg.trial,member:Boolean(reg.memberOrigin)}));
           content=content.replace('</head>','<meta name="mpango-app" content="'+info+'"></head>');
         }
       }
@@ -117,10 +134,32 @@ return createServer(async (req,res) => {
       const row=apps.get(url.searchParams.get('app')),parent=url.searchParams.get('parent');
       return json(res,200,{enabled:Boolean(row?.enabled&&row.parents.includes(parent))});
     }
+    if((method==='POST'&&path==='/api/member')||(method==='GET'&&path==='/api/member-state')){
+      const data=method==='POST'?await body(req):Object.fromEntries(url.searchParams), row=apps.get(data?.app);
+      if(!row?.memberOrigin||!row.parents.includes(data.parent))return memberError(res,401);
+      if(!row.enabled)return apiError(res,410,'Application unavailable');
+      const identity=await memberIdentity(req,row);
+      if(identity.status)return memberError(res,identity.status);
+      if(method==='GET')return json(res,200,{enabled:true});
+      let chat=Object.values(state.conversations).find(c=>
+        c.app===row.id&&c.org===row.org&&c.member===identity.member&&!c.closed);
+      if(!chat){
+        // A completed help thread remains readable until the member explicitly starts a new one.
+        if(data.fresh!==true)chat=Object.values(state.conversations).findLast(c=>
+          c.app===row.id&&c.org===row.org&&c.member===identity.member);
+        if(!chat){
+          const id=randomUUID();
+          chat={id,app:row.id,org:row.org,member:identity.member,parent:data.parent,messages:[],assignedTo:null};
+          mutate(next=>{next.conversations[id]=chat;});
+        }
+      }
+      return json(res,200,{id:chat.id});
+    }
     if (method === 'POST' && path === '/api/visitor') {
       const {app, parent} = await body(req);
       const registration=apps.get(app);
       if (!registration || !registration.parents.includes(parent)) return apiError(res,400,'Unknown app');
+      if(registration.memberOrigin)return memberError(res,401);
       if(!registration.enabled)return apiError(res,410,'Application unavailable');
       const id=randomUUID(), token=randomUUID();
       mutate(next=>{
@@ -177,8 +216,14 @@ async function dispatch(req,res,path,data,assistantOptions) {
   const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
-  if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
   const chat=lookup(state.conversations,id);
+  if(!account){
+    if(chat?.member){
+      const row=apps.get(chat.app), identity=await memberIdentity(req,row);
+      if(identity.status)return memberError(res,identity.status);
+      if(row.org!==chat.org||identity.member!==chat.member)return memberError(res,401);
+    }else if(guestId!==id)return apiError(res,401,'Not a conversation member');
+  }
   if (!chat || (account && !authorized(account,chat))) return apiError(res,403,'Not a conversation member');
   if(method==='POST'&&action!=='seen'&&!appActive(chat))return apiError(res,410,'Application unavailable');
   if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
@@ -292,7 +337,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
       const active=lookup(state.conversations,id);
       if(!active)return apiError(res,409,'Conversation ended');
       if(!appActive(active))return apiError(res,410,'Application unavailable');
-      if(!account&&lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
+      if(!account&&!active.member&&lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
       const prior=active.messages.find(m=>m.requestId===data.requestId&&m.role===role&&
         (!account||m.agentId===account.id));
       if(prior){

@@ -75,6 +75,9 @@
   }
   const trialTopics={overview:"Product overview",catalog:"Catalog",orders:"Orders"};
   let trialData, trialReceived=false, trialBusy=false, trialReview=false, trialOpen=false;
+  const member=registration?.member===true;
+  const lifetime=new AbortController();
+  let ticket, freshMember=false;
   const trialEnabled=registration?.trial===true;
   function presentTrial(){
     if(!trialEnabled)return;
@@ -143,6 +146,7 @@
   let session, opening, sending=false, reading=false, retry, leaving=false, requesting=false;
   const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
   function remember() {
+    if(member)return;
     try {
       if (session || input.value || lang!=="en" || trialData) sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value,lang,trialData,trialReceived}));
       else sessionStorage.removeItem(sessionKey);
@@ -162,7 +166,7 @@
   const rendered = new Map();
   if (human) {
     list.replaceChildren();
-    try {
+    if(!member)try {
       const saved=JSON.parse(sessionStorage.getItem(sessionKey));
       session=saved?.session;
       retry=saved?.retry;
@@ -172,9 +176,9 @@
     } catch {}
     input.addEventListener("input",remember);
     const leave=get("leave");
-    leave.hidden=false;
+    leave.hidden=member;
     leave.addEventListener("click",async()=>{
-      if (sending || leaving || requesting || trialBusy) return;
+      if (member || sending || leaving || requesting || trialBusy) return;
       leaving=true;
       leave.disabled=true;
       const result=session?api("logout",{}):Promise.resolve();
@@ -221,20 +225,27 @@
     }
     get("locale").hidden=false;
     get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
-    get("new").addEventListener("click",()=>{forget();say("");input.focus();});
+    get("new").addEventListener("click",()=>{
+      forget();say("");input.focus();
+      if(member){freshMember=true;void refreshHuman();}
+    });
     presentation();
   }
   async function api(path, data) {
-    const headers = session ? {Authorization:"Bearer "+session.token} : {};
+    const headers = member ? {Authorization:"HostSession "+ticket} : session ? {Authorization:"Bearer "+session.token} : {};
     if (data) headers["Content-Type"]="application/json";
     const response=await fetch("/api/"+path,{method:data?"POST":"GET",headers,
-      body:data&&JSON.stringify(data),signal:AbortSignal.timeout(2500)});
+      body:data&&JSON.stringify(data),...(member?{credentials:"omit"}:{}),signal:member?AbortSignal.any([lifetime.signal,AbortSignal.timeout(2500)]):AbortSignal.timeout(2500)});
+    if(member && (response.status===401 || response.status===503)) post("identity-unavailable");
     if (!response.ok) throw Object.assign(new Error("Request failed"),{status:response.status});
     return response.json();
   }
   async function ensureSession(){
     if(session)return;
-    if(!opening)opening=api("visitor",{app,parent:origin}).then(created=>{session=created;remember();})
+    if(member && !ticket)throw new Error("Host identity not available");
+    if(!opening)opening=api(member?"member":"visitor",{
+      app,parent:origin,...(member&&freshMember?{fresh:true}:{})
+    }).then(created=>{session=created;freshMember=false;remember();})
       .finally(()=>{opening=undefined;});
     await opening;
   }
@@ -264,6 +275,11 @@
     if (leaving || dialog.hidden || document.hidden) return;
     if(!session){
       if(!registration||checkingApp)return;
+      if(member && ticket && !paused) {
+        try {await ensureSession();} catch(err) {if(err?.status===410)availability(false);else say("Local service unavailable. No new delivery confirmed.");}
+        if(session)void refreshHuman();
+        return;
+      }
       checkingApp=true;
       try{
         const state=await api("app-state?"+new URLSearchParams({app,parent:origin}));
@@ -326,7 +342,7 @@
       await refreshHuman();
     }
   }
-  let initialized = false;
+  let initialized = false, verifyingMember=false;
   const post = (type) => window.parent.postMessage({ protocol, type }, origin);
   function append(role, text, name) {
     const item = document.createElement("li");
@@ -433,14 +449,29 @@
       if (document.hasFocus()) launch.focus({ preventScroll: true });
       return;
     }
-    if (data.type !== "ping") return;
-    if (!initialized) {
-      initialized = true;
-      launch.hidden = false;
-      post("ready");
-    } else {
-      post("pong");
+    if(member && data.type==="dispose"){
+      lifetime.abort();
+      forget();
+      return;
     }
+    if (data.type !== "ping") return;
+    if(member){
+      if(!/^[a-f0-9-]{36}$/.test(data.ticket??"") || (ticket&&ticket!==data.ticket))return;
+      ticket=data.ticket;
+    }
+    if (initialized) return post("pong");
+    const ready=()=>{
+      if(lifetime.signal.aborted)return;
+      initialized=true;
+      launch.hidden=false;
+      post("ready");
+    };
+    if(!member)return ready();
+    if(verifyingMember)return;
+    verifyingMember=true;
+    api("member-state?"+new URLSearchParams({app,parent:origin}))
+      .then(ready,err=>{if(err.status!==401&&err.status!==503)post("identity-unavailable");})
+      .finally(()=>{verifyingMember=false;});
   });
   if (!human && !navigator.onLine) offline();
 })();
