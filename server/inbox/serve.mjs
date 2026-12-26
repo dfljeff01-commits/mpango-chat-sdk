@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
-import { hasActivity, trialPending } from './usage.mjs';
+import { hasActivity, trialPending, needsHuman } from './usage.mjs';
 import { setup, publicBrand, onboard } from './setup.mjs';
 import { state, mutate } from './state.mjs';
-import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
+import { assistantEvidence, queryKnowledge, evidence, managedSources } from './knowledge.mjs';
 
 import { decideReply } from './assistant.mjs';
 
@@ -19,8 +19,15 @@ function appActive(chat){
   const row=apps.get(chat.app);
   return Boolean(row?.enabled&&row.org===chat.org&&(!chat.parent||row.parents.includes(chat.parent)));
 }
-const assistantFor=chat=>!chat.member&&assistantEnabled&&appActive(chat)&&apps.get(chat.app).assistant!==false&&
-  (!assistantApps||assistantApps.has(chat.app));
+const assistantFor=chat=>{
+  const row=apps.get(chat.app);
+  return !chat.member&&appActive(chat)&&(row.managed?row.assistant===true:
+    assistantEnabled&&row.assistant!==false&&(!assistantApps||assistantApps.has(chat.app)));
+};
+const eligibleEvidence=(chat,query)=>{
+  const row=apps.get(chat.app);
+  return row.managed?evidence(managedSources(row),chat,query,true):assistantEvidence(knowledgeFile,apps,chat,query);
+};
 const guestWrites=new Map();
 function orderedVisitorWrite(id,work) {
   let lane=guestWrites.get(id);
@@ -52,6 +59,7 @@ function reception(chat){
   if(chat.closed)return 'closed';
   if(chat.assignedTo)return 'received';
   if(chat.humanRequested)return 'waiting';
+  if(chat.queuedAt&&apps.get(chat.app)?.managed)return 'manual';
   return assistantFor(chat)?'assistant':'manual';
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
@@ -77,12 +85,12 @@ const files = new Map([
 function json(res, code, data) {
   res.writeHead(code, {'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));
 }
-async function body(req) {
+async function body(req,max=4096) {
   let length=0;
   const parts=[];
   for await (const part of req) {
     length += part.length;
-    if (length > 4096) throw new Error('Request too large');
+    if (length > max) throw new Error('Request too large');
     parts.push(part);
   }
   return JSON.parse(Buffer.concat(parts).toString('utf8'));
@@ -248,7 +256,8 @@ async function dispatch(req,res,path,data,assistantOptions) {
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
         ...(c.trial?{hasTrial:true,trialPending:trialPending(c)}:{}),
-        unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
+        autoOnly:Boolean(apps.get(c.app)?.managed&&!needsHuman(c)),
+        unread:(!apps.get(c.app)?.managed||needsHuman(c))?c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length:0
       }))});
   }
   const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive))?$/.exec(path);
@@ -278,6 +287,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     if (chat.closed&&!trialPending(chat)) return apiError(res,409,'Conversation ended');
     if (chat.assignedTo!==account.id) mutate(next=>{
       const current=next.conversations[id];
+      if(apps.get(current.app)?.managed)current.queuedAt??=new Date().toISOString();
       current.assignedTo=account.id;
       if(trialPending(current))current.trial.lastAction={at:new Date().toISOString(),agentId:account.id};
       current.takeoverReason??=current.humanRequested?'visitor_request':'agent_takeover';
@@ -440,14 +450,16 @@ async function dispatch(req,res,path,data,assistantOptions) {
       if(!account&&reception(active)==='assistant'){
         const language=data.language==='sw'?'sw':'en';
         const query={language,question:message.text};
-        let selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,query),assistantOptions);
+        const registration=apps.get(active.app), revision=registration?.knowledgeEpoch;
+        let selected=await decideReply(eligibleEvidence(active,query),assistantOptions);
         const allowed=!active.guestScope||(await guestIdentity(req,apps.get(active.app))).scope===active.guestScope;
         const current=lookup(state.conversations,id);
-        if(allowed&&lookup(state.guests,token)===id&&current&&reception(current)==='assistant'){
+        if(allowed&&lookup(state.guests,token)===id&&current&&reception(current)==='assistant'&&
+          (!registration.managed||apps.get(active.app)?.knowledgeEpoch===revision)){
           // Reopen the catalog immediately before the synchronous commit.
           // Compare the evidence for this same question, scope and language.
           if(selected.kind==='answer'){
-            const fresh=assistantEvidence(knowledgeFile,apps,current,query);
+            const fresh=eligibleEvidence(current,query);
             const e=fresh[0];
             if(fresh.length!==1||e.id!==selected.entryId||e.language!==language||
                e.answer!==selected.text||e.source!==selected.source||e.version!==selected.version)

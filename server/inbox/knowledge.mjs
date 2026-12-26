@@ -26,7 +26,7 @@ export function parseKnowledge(text, apps) {
   return doc.entries;
 }
 
-function evidence(entries, chat, {language,question}, aliases=false) {
+export function evidence(entries, chat, {language,question}, aliases=false) {
   if(!languages.has(language)||!short(question,500))return [];
   const key=normalize(question);
   if(!key)return [];
@@ -76,4 +76,26 @@ export function queryKnowledge(file, apps, chat, data) {
   try {
     return findKnowledge(scoped(file,apps,chat),chat,data);
   } catch {return {status:'no_answer'};}
+}
+
+
+export function managedSources(row){
+  if(!row?.managed||row.assistant!==true)return [];
+  return (row.managedKnowledge??[]).flatMap(entry=>{
+    const version=entry.versions.at(-1);
+    if(!version?.values)return [];
+    return ['en','sw'].map(language=>({...version.values[language],language,status:'published',
+      org:row.org,app:row.id,id:row.id+':'+entry.id+':'+language,version:version.number}));
+  });
+}
+
+export function knowledgePair(raw){
+  const values={};
+  for(const lang of languages){
+    const x=raw?.[lang];
+    if(!x||!short(x.question,160)||!normalize(x.question)||!short(x.answer,360)||!short(x.source,100)||
+      !Array.isArray(x.aliases)||x.aliases.length>5||!x.aliases.every(a=>short(a,100)&&normalize(a)))return;
+    values[lang]={question:x.question.trim(),answer:x.answer.trim(),source:x.source.trim(),aliases:x.aliases.map(a=>a.trim())};
+  }
+  return values;
 }

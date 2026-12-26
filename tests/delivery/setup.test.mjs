@@ -286,3 +286,164 @@ test('operator opens a third shop; routing changes preserve app, authorship and 
   await p.reload();await p.locator('mpango-chat-host .retry').waitFor();
   assert.equal(await f.locator('#launcher').count(),0);
 });
+
+test('managed bilingual evidence stays scoped and does not inflate the human queue',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'managed-knowledge-')),state=join(d,'state.json');
+  const paths=['a','b','c'].map(x=>join(d,x+'.txt'));
+  for(const path of paths)await writeFile(path,'');
+  const mark=join(d,'selector-start'), release=join(d,'selector-release'), wrapped=join(d,'local-selector.mjs');
+  await writeFile(wrapped,`import {startInbox} from ${JSON.stringify(new URL('server/inbox/serve.mjs',root).href)};
+import {existsSync, writeFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
+startInbox({assistantTimeoutMs:6000,infer:async({candidates,signal})=>{
+  const only=candidates[0];
+  if(only?.source==='English held fixture'){
+    writeFileSync(${JSON.stringify(mark)},'started');
+    while(!signal.aborted&&!existsSync(${JSON.stringify(release)}))await delay(15);
+  }
+  return only?.id;
+}});`);
+  const s=await start(t,root,wrapped,[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:state});
+  const home='http://127.0.0.1:4201', other='http://127.0.0.1:4203';
+  const host=await start(t,root,'examples/setup/host.mjs',paths,home);
+  const b=await launch();
+  t.after(async()=>{await b.close();await Promise.all([s.p,host.p].map(stop));await rm(d,{recursive:true,force:true});});
+  const disk=async()=>JSON.parse(await readFile(state,'utf8'));
+  async function admin(org,origin,path){
+    const p=await page(b,service+'/setup');
+    await p.getByLabel('Administrator code').fill((await disk()).setupAdmins[org]);
+    await p.getByRole('button',{name:'Sign in to setup'}).click();
+    await p.getByRole('heading',{name:'Shop: '+org}).waitFor();
+    const form=p.locator('#create');
+    for(const [key,value] of [['Application name',org+' knowledge'],['App ID','help'],['Site origin',origin]])await form.getByLabel(key).fill(value);
+    await form.getByLabel('Offer trial inquiries in chat').check();
+    await form.getByRole('button',{name:'Create preview'}).click();
+    await p.getByRole('button',{name:'Enable application'}).click();
+    await p.getByRole('button',{name:'Disable application'}).waitFor();
+    await writeFile(path,await p.getByLabel('HTML snippet').inputValue());
+    await p.getByRole('button',{name:'Manage local knowledge'}).click();
+    return p;
+  }
+  const a=await admin('alder',home,paths[0]), w=await admin('willow',other,paths[2]);
+  const status=(p,text)=>p.locator('#notice').getByText(text,{exact:true}).waitFor();
+  const button=(p,name)=>p.getByRole('button',{name,exact:true});
+  const rows=[
+    ['hours','When do you open?','Opening hours','Open at ten.','Mnafungua lini?','Saa za kazi','Tunafungua saa nne.'],
+    ['stock','Is the sample available?','Sample stock','The sample is ready.','Sampuli ipo?','Hisa ya sampuli','Sampuli ipo tayari.'],
+    ['delivery','Where do you deliver?','Delivery area','We deliver to the sample market.','Mnapeleka wapi?','Eneo la usafirishaji','Tunapeleka katika soko la mfano.']
+  ];
+  async function draft(p,r,existing=false){
+    await p.getByLabel('Knowledge entry').selectOption(existing?r[0]:'');
+    if(!existing)await p.getByLabel('Knowledge ID').fill(r[0]);
+    for(const [i,lang] of [[1,'English'],[4,'Kiswahili']]){
+      await p.getByLabel(lang+' question').fill(r[i]);
+      await p.getByLabel(lang+' aliases (one per line)').fill(r[i+1]);
+      await p.getByLabel(lang+' answer').fill(r[i+2]);
+      await p.getByLabel(lang+' source').fill(lang+' '+r[0]+' fixture');
+    }
+    await button(p,'Save knowledge draft').click();
+    await status(p,'Knowledge draft saved privately.');
+  }
+  async function publish(p){await button(p,'Publish knowledge draft').click();await status(p,'Knowledge published.');}
+  const p=await page(b,home), f=await open(p);
+  assert.equal(Object.keys((await disk()).conversations).length,0);
+  await draft(a,rows[0]);
+  await a.getByLabel('Private knowledge preview').getByText('Open at ten.',{exact:false}).waitFor();
+  assert.equal(await f.getByText('Open at ten.',{exact:true}).count(),0);
+  assert.equal((await disk()).managedApps.find(x=>x.id==='alder_help').assistant,undefined);
+  await publish(a);
+  await draft(a,rows[1]);await publish(a);
+  await draft(a,rows[2]);await publish(a);
+  const willow=['hours',rows[0][1],rows[0][2],'Willow opens at noon.',rows[0][4],rows[0][5],'Willow inafungua adhuhuri.'];
+  await draft(w,willow);await publish(w);
+  await button(w,'Enable local assistant').click();
+  await button(a,'Enable local assistant').click();
+  await status(a,'Local assistant enabled for this app.');
+  const verifyAnswer=async(frame,text,source)=>{
+    const x=frame.locator('#transcript li').filter({has:frame.getByText(text,{exact:true})}).last();
+    await x.waitFor();assert.match(await x.locator('small').textContent(),source);
+  };
+  for(const [i,lang] of [[1,'en'],[4,'sw']]){
+    await f.locator('#language').selectOption(lang);
+    for(const r of rows){
+      await ask(p,f,r[i+1]);
+      await verifyAnswer(f,r[i+2],new RegExp(r[0]+' fixture \\(v1\\)'));
+    }
+  }
+  const wp=await page(b,other), wf=await open(wp);
+  await ask(wp,wf,'Opening hours');await verifyAnswer(wf,willow[3],/hours fixture/);
+  assert.equal(await wf.getByText('Open at ten.',{exact:true}).count(),0);
+  const conflict=['other-hour','Alternate question','Opening hours','Conflicting response.','Swali jingine','Saa za kazi','Jibu linapingana.'];
+  await draft(a,conflict);await publish(a);
+  await f.locator('#language').selectOption('en');
+  await ask(p,f,'Opening hours');
+  await f.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).waitFor();
+  assert.equal(await f.getByText('Conflicting response.',{exact:true}).count(),0);
+  await button(a,'Withdraw knowledge entry').click();
+  await status(a,'Knowledge withdrawn.');
+  const revised=[...rows[0]];revised[3]='We now open at eleven.';
+  await draft(a,revised,true);
+  await ask(p,f,'When do you open?');
+  await verifyAnswer(f,'Open at ten.',/v1/);
+  assert.equal(await f.getByText('We now open at eleven.',{exact:true}).count(),0);
+  await publish(a);
+  await ask(p,f,'When do you open?');await verifyAnswer(f,revised[3],/v2/);
+  await button(a,'Restore knowledge version 1').click();
+  await status(a,'Earlier knowledge published as a new version.');
+  await ask(p,f,'When do you open?');await verifyAnswer(f,'Open at ten.',/v3/);
+  await ask(p,f,'A question with no published evidence?');
+  await f.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).last().waitFor();
+  const adminUsage=async()=>{
+    if(!await a.locator('#usage').isVisible())await button(a,'Usage and work queue').click();
+    const result=a.waitForResponse(r=>r.url().includes('/api/setup/usage?')&&r.ok());
+    await button(a,'Refresh usage').click();await result;
+    await a.getByRole('heading',{name:'Activity in selected UTC dates'}).waitFor();
+    return a.locator('#usage-data');
+  };
+  const tallies=box=>box.locator('dd:nth-of-type(odd)').allTextContents();
+  assert.deepEqual(await tallies(await adminUsage()),['1','0','0','0']);
+  const seat=await signIn(b,(await disk()).accounts.find(a=>a.id==='alder-care').code);
+  assert.equal(await seat.locator('#conversations li').count(),0);
+  await seat.locator('#auto-conversations').getByText(/Unread 0/).waitFor();
+  await p.bringToFront();
+  await f.getByRole('button',{name:'Ask a human agent'}).click();
+  await f.getByText('Waiting for a human agent.',{exact:true}).waitFor();
+  await seat.locator('#conversations').getByText(/alder_help ·/).waitFor();
+  await f.getByRole('button',{name:'Ask about a trial'}).click();
+  await f.getByRole('button',{name:'Review request'}).click();
+  const posts=[];
+  await p.route(service+'/api/conversation/*/trial',async route=>{
+    const response=await route.fetch();posts.push(response.status());
+    if(posts.length===1)await route.abort();else await route.fulfill({response});
+  });
+  await f.getByRole('button',{name:'Confirm request'}).click();
+  await f.getByRole('button',{name:'Retry request'}).click();
+  await f.getByText('Trial inquiry received. Waiting for a human agent.',{exact:true}).waitFor();
+  assert.deepEqual(posts,[201,200]);
+  assert.deepEqual(await tallies(await adminUsage()),['1','1','1','0']);
+  await reply(seat,'alder_help','A question with no published evidence?','Alder human reception remains available.');
+  await p.bringToFront();await f.getByText('Alder human reception remains available.',{exact:true}).waitFor();
+  await button(a,'Disable local assistant').click();await status(a,'Local assistant disabled. Human reception remains.');
+  const fresh=await page(b,home), ff=await open(fresh);
+  await ask(fresh,ff,'Opening hours');
+  await seat.locator('#conversations li').last().waitFor();
+  assert.deepEqual(await tallies(await adminUsage()),['2','2','1','0']);
+  const data=Object.values((await disk()).conversations).filter(c=>c.app==='alder_help');
+  assert.equal(data.filter(c=>c.queuedAt).length,2);assert.equal(data.filter(c=>c.trial).length,1);
+  assert.equal(data.find(c=>c!==data[0]).messages.filter(m=>m.role==='assistant').length,0);
+  const held=['held','When does Willow ship?','Dispatch time','This withdrawn answer must not arrive.','Mlango uko wapi?','Mlango wa ghala','Mlango uko karibu.'];
+  await draft(w,held);await publish(w);
+  await ask(wp,wf,'Dispatch time');
+  for(let n=0;n<100;n++){
+    if(await readFile(mark,'utf8').catch(()=>null))break;
+    await new Promise(r=>setTimeout(r,25));
+  }
+  assert.equal(await readFile(mark,'utf8'),'started');
+  await button(w,'Withdraw knowledge entry').click();await status(w,'Knowledge withdrawn.');
+  await writeFile(release,'continue');
+  await ask(wp,wf,'Dispatch time');
+  await wf.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).waitFor();
+  const willowThread=Object.values((await disk()).conversations).find(c=>c.app==='willow_help');
+  assert.equal(willowThread.messages.some(m=>m.text===held[3]),false);
+  assert.equal(willowThread.queuedAt,undefined);
+});

@@ -105,3 +105,24 @@ chats; previously unassigned outstanding work goes to the primary seat, while
 assigned work stays with its authorized owner. Re-enable to handle work
 through the application again. Use independent private state copies for
 rollback, never load updated onboarding state into an older service.
+
+### Maintain a local bilingual knowledge pair (V4)
+
+Each app starts with the local assistant off. Open **Manage local knowledge**,
+enter a short unique entry ID and an English and Kiswahili question, verbatim
+answer and source label. Add up to five aliases in each language, one per
+line. Preview and **Save knowledge draft** are private. **Publish knowledge
+draft** creates the next cited version. Enable the local assistant only for
+the chosen app. To revise, select that entry and save a new draft before
+publishing. Withdraw to stop using an entry, or restore an earlier version as
+a new publication. Existing transcripts and citations are not rewritten.
+
+The assistant matches a single published question or alias in the visitor's
+language and current app. No match or conflicting matches produce a refusal
+to guess and an option to ask a human. No external model is used. The agent
+can take over from the separate automatic conversation list. Opening the
+widget alone does not count. An actual automatic conversation counts as new,
+not as waiting or unread in the human queue; explicit human request, direct
+takeover or confirmed trial routes it to that queue once. If the assistant
+is disabled, the next new question can go to human reception. No stale
+automatic answer should arrive after publication changes, disabling or takeover.

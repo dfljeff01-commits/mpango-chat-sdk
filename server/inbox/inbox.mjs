@@ -5,6 +5,7 @@ const sw={
   "Trial inquiry":"Ombi la jaribio", "Trial source":"Chanzo cha ombi", "Trial topic":"Mada ya jaribio",
   "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
   "Mark followed up":"Weka alama kuwa limefuatiliwa", "Followed up":"Limefuatiliwa",
+  "Automatic conversations (not in the human queue)":"Mazungumzo otomatiki (hayapo kwenye foleni ya mhudumu)",
   "Original seat":"Mhudumu wa awali",
   "Take trial review":"Pokea ukaguzi wa ombi",
   "Transfer inquiry":"Hamisha ombi",
@@ -67,6 +68,7 @@ function localize() {
   document.querySelector('h1').textContent=tr('MPANGO CHAT agent inbox');
   document.querySelector('body > p').textContent=tr('Local demo · Fake data only');
   for (const [sel,label] of Object.entries({
+    '#automatic-heading':'Automatic conversations (not in the human queue)',
     '#locale-label':'Language','#login button':'Sign in','#logout':'Sign out','#workspace h2':'Conversations',
     '#accept':'Accept conversation','#reply button':'Send reply','#recipient-label':'Transfer to',
     '#transfer':'Transfer conversation','#end':'End conversation',
@@ -112,6 +114,7 @@ function signedOut(text) {
   el('current').textContent=tr('No conversation selected');
   el('messages').replaceChildren();
   el('conversations').replaceChildren();
+  el('auto-conversations').replaceChildren();el('automatic').hidden=true;
   el('identity').textContent='';
   el('workspace').hidden=true;
   el('login').hidden=false;
@@ -152,7 +155,7 @@ async function refresh() {
   try {
     const {conversations}=await api('inbox');
     if (activeToken!==token) return;
-    const list=el('conversations');
+    const list=el('conversations'), automatic=el('auto-conversations');
     // Keep controls stable while polling so clicks and keyboard focus survive updates.
     for (const c of conversations) {
       let entry=document.getElementById('c-'+c.id);
@@ -163,11 +166,14 @@ async function refresh() {
         button.type='button';
         button.addEventListener('click',()=>select(c.id));
         entry.append(button);
-        list.append(entry);
+        (c.autoOnly?automatic:list).append(entry);
       }
+      const destination=c.autoOnly?automatic:list;
+      if(entry.parentNode!==destination)destination.append(entry);
       entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.hasTrial?' · '+tr('Trial inquiry'):'')+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):c.humanRequested?' · '+tr('Human support requested.'):'');
     }
-    for (const e of [...list.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
+    for (const e of [...list.children,...automatic.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
+    el('automatic').hidden=!automatic.children.length;
     if(requested){
       const id=requested;requested=null;
       link.searchParams.delete('conversation');history.replaceState(null,'',link);

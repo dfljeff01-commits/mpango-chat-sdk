@@ -1,13 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import {apps,embed,loopback,mountManaged,setupOrganizations,fixtureSeats} from './apps.mjs';
-import {usageReport,hasActivity,trialPending} from './usage.mjs';
+import {usageReport,hasActivity,trialPending,needsHuman} from './usage.mjs';
+import {knowledgePair} from './knowledge.mjs';
 import {state,mutate} from './state.mjs';
 
 const sessions=new Map();
 const fields=['title','en','sw','color','dock'];
 const defaults=row=>({title:row.title,en:'Welcome! How can we help?',sw:'Karibu! Tunaweza kukusaidiaje?',color:'#0a504a',dock:'right'});
 const history=row=>row.brandHistory??[{version:1,values:defaults(row),actor:null,at:null,changed:[],action:'initial'}];
-const openWork=c=>(!c.closed&&hasActivity(c))||trialPending(c);
+const openWork=c=>(!c.closed&&hasActivity(c)&&needsHuman(c))||trialPending(c);
 const view=row=>({...row,...embed(row.id),brandHistory:history(row),pendingCount:Object.values(state.conversations).filter(c=>c.app===row.id&&c.org===row.org&&openWork(c)).length});
 export async function onboard(req,res,{json,body,apiError}){
   if(process.env.CHAT_ONBOARD!=='1'||!setupOrganizations.size)return apiError(res,404,'Local merchant onboarding is disabled.');
@@ -93,6 +94,50 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     });
     mountManaged(row);
     return json(res,201,view(row));
+  }
+  if(path==='/api/setup/knowledge'&&method==='POST'){
+    const {id,action,entryId,values,version,revision,enabled}=await body(req,12288);
+    const own=state.managedApps.find(a=>a.org===org&&a.id===id);
+    if(!own)return apiError(res,404,'Choose an application from your shop.');
+    if(revision!==(own.knowledgeRevision??0))return apiError(res,409,'Knowledge changed. Reload setup before editing again.');
+    const entries=structuredClone(own.managedKnowledge??[]);
+    const updated={...own,managedKnowledge:entries,knowledgeRevision:revision+1};
+    if(action==='toggle'){
+      if(typeof enabled!=='boolean')return apiError(res,400,'Choose Enable or Disable.');
+      updated.assistant=enabled;
+    }else{
+      if(typeof entryId!=='string'||!/^[a-z][a-z0-9-]{2,23}$/.test(entryId))return apiError(res,400,'Use a 3–24 character entry ID.');
+      let entry=entries.find(x=>x.id===entryId);
+      if(action==='draft'){
+        const draft=knowledgePair(values);
+        if(!draft)return apiError(res,400,'Both languages need a question, answer and source. Add at most five aliases each.');
+        if(!entry){
+          if(entries.length>=20)return apiError(res,409,'This app has reached the local knowledge limit.');
+          entry={id:entryId,versions:[]};entries.push(entry);
+        }
+        entry.draft=draft;
+      }else{
+        if(!entry)return apiError(res,404,'Choose an entry first.');
+        const active=entry.versions.at(-1);
+        let snapshot;
+        if(action==='publish'){
+          if(!entry.draft)return apiError(res,409,'Save a draft before publishing.');
+          snapshot=entry.draft;delete entry.draft;
+        }else if(action==='withdraw'){
+          if(!active?.values)return apiError(res,409,'No published entry to withdraw.');
+          snapshot=null;
+        }else if(action==='restore'){
+          snapshot=entry.versions.find(v=>v.number===version)?.values;
+          if(!snapshot)return apiError(res,400,'Choose an earlier published version.');
+        }else return apiError(res,400,'Choose a knowledge action.');
+        entry.versions.push({number:(active?.number??0)+1,action,values:snapshot,at:new Date().toISOString(),actor:org+' administrator'});
+        entry.versions=entry.versions.slice(-20);
+      }
+    }
+    if(action!=='draft')updated.knowledgeEpoch=(own.knowledgeEpoch??0)+1;
+    mutate(next=>{next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;});
+    mountManaged(updated);
+    return json(res,200,view(updated));
   }
   if(path==='/api/setup/routing'&&method==='POST'){
     const {id,origin,team,backup,revision}=await body(req);

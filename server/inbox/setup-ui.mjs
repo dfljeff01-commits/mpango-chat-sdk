@@ -179,6 +179,76 @@ by('usage-open').onclick=()=>{
   by('usage-open').setAttribute('aria-expanded',String(!panel.hidden));
   if(scope.token&&!panel.hidden)void showUsage();
 };
+function knowledgeEditor(owner,initial){
+  let row=initial;
+  const section=el('section'), open=el('button','Manage local knowledge'), panel=el('section');
+  open.type='button';open.setAttribute('aria-expanded','false');panel.hidden=true;
+  open.onclick=()=>{panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));};
+  section.append(open,panel);
+  const makeButton=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
+  let busy=false;
+  async function change(action,extra,text,id){
+    if(busy||!owns(owner))return;
+    busy=true;
+    try{
+      const next=await api(owner,'knowledge',{id:row.id,revision:row.knowledgeRevision??0,action,...extra});
+      if(owns(owner)){row=next;render(id);notice(text);}
+    }catch(err){if(owns(owner))notice(err.message);}
+    finally{busy=false;}
+  }
+  function render(selected=''){
+    const raw=row.managedKnowledge??[];
+    const pick=el('select'), label=el('label','Knowledge entry ');
+    pick.append(new Option('New question pair',''),...raw.map(x=>new Option(x.id,x.id)));
+    pick.value=selected;label.append(pick);
+    pick.onchange=()=>render(pick.value);
+    const found=raw.find(x=>x.id===selected), active=found?.versions.at(-1);
+    const form=el('form'), id=el('input');
+    id.maxLength=24;id.required=true;id.readOnly=Boolean(found);id.value=selected;
+    const idLabel=el('label','Knowledge ID ');idLabel.append(id);form.append(idLabel);
+    const inputs={};
+    for(const [lang,name] of [['en','English'],['sw','Kiswahili']]){
+      const box=el('fieldset');box.append(el('legend',name));
+      inputs[lang]={};
+      const base=(found?.draft??active?.values??found?.versions.findLast(v=>v.values)?.values)?.[lang];
+      for(const [key,title,max] of [['question','question',160],['answer','answer',360],['source','source',100],['aliases','aliases (one per line)',504]]){
+        const entryLabel=el('label',name+' '+title+' ');
+        const input=el(key==='question'||key==='source'?'input':'textarea');
+        input.maxLength=max;input.required=key!=='aliases';
+        input.value=key==='aliases'?(base?.aliases??[]).join('\n'):(base?.[key]??'');
+        entryLabel.append(input);box.append(entryLabel);inputs[lang][key]=input;
+      }
+      form.append(box);
+    }
+    const preview=el('div');preview.setAttribute('aria-label','Private knowledge preview');
+    const readValues=()=>Object.fromEntries(Object.entries(inputs).map(([lang,fields])=>[lang,Object.fromEntries(
+      Object.entries(fields).map(([key,input])=>[key,key==='aliases'?input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean):input.value]))]));
+    const paint=()=>{
+      const draft=readValues();
+      preview.replaceChildren(...['en','sw'].map(lang=>el('p',lang+': '+draft[lang].question+' → '+draft[lang].answer+' · '+draft[lang].source)));
+    };
+    form.oninput=()=>{paint();publish.disabled=true;};paint();
+    const save=el('button','Save knowledge draft');
+    form.onsubmit=e=>{e.preventDefault();void change('draft',{entryId:id.value,values:readValues()},'Knowledge draft saved privately.',id.value);};
+    const publish=makeButton('Publish knowledge draft',()=>void change('publish',{entryId:selected},'Knowledge published.',selected));
+    publish.disabled=!found?.draft;
+    form.append(save,publish);
+    const withdraw=makeButton('Withdraw knowledge entry',()=>void change('withdraw',{entryId:selected},'Knowledge withdrawn.',selected));
+    withdraw.hidden=!active?.values;
+    const list=el('ul');list.setAttribute('aria-label','Knowledge version history');
+    for(const v of [...(found?.versions??[])].reverse()){
+      const li=el('li','Version '+v.number+' · '+v.action+' · '+v.actor+' · '+v.at);
+      if(v.values&&v!==active)li.append(' ',makeButton('Restore knowledge version '+v.number,
+        ()=>void change('restore',{entryId:selected,version:v.number},'Earlier knowledge published as a new version.',selected)));
+      list.append(li);
+    }
+    const toggle=makeButton(row.assistant?'Disable local assistant':'Enable local assistant',
+      ()=>void change('toggle',{enabled:!row.assistant},row.assistant?'Local assistant disabled. Human reception remains.':'Local assistant enabled for this app.',selected));
+    panel.replaceChildren(el('p','Only published answers from this application reach visitors. Preview and drafts stay private.'),
+      toggle,label,form,preview,withdraw,el('h4','Knowledge versions'),list);
+  }
+  render();return section;
+}
 function routingEditor(owner,row,teams){
   const section=el('section'), open=el('button','Edit routing and website');
   open.type='button';open.setAttribute('aria-expanded','false');
@@ -245,7 +315,7 @@ async function refresh(owner){
       }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
     };
     card.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
-    card.append(routingEditor(owner,row,teams));
+    card.append(routingEditor(owner,row,teams),knowledgeEditor(owner,row));
     for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
       const wrapper=el('label',label), textarea=el('textarea');
       textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);

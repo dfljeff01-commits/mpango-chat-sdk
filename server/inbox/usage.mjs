@@ -7,6 +7,7 @@ function day(value){
 }
 const first=(chat)=>chat.startedAt??chat.trial?.receivedAt;
 export const trialPending=c=>Boolean(c.trial&&!c.trial.followedUp&&!c.trial.archived);
+export const needsHuman=c=>Boolean(c.queuedAt||c.humanRequested||c.trial||c.assignedTo||(!c.startedAt&&c.messages.length));
 export const hasActivity=c=>Boolean(c.messages.length||c.humanRequested||c.trial);
 export function usageReport(state,org,query){
   const from=day(query.get('from')), to=day(query.get('to'));
@@ -25,13 +26,13 @@ export function usageReport(state,org,query){
     if(c.org!==org||!row||!hasActivity(c))continue;
     const records={newConversations:first(c),waitingEntries:c.queuedAt,
       trialInquiries:c.trial?.receivedAt,followUps:c.trial?.followedUp?.at,archives:c.trial?.archived?.at};
-    if(!records.newConversations||!records.waitingEntries)undated++;
+    if(!records.newConversations||(needsHuman(c)&&!records.waitingEntries))undated++;
     for(const [type,at] of Object.entries(records)){
       if(!at)continue;
       const n=Date.parse(at);
       if(n>=from&&n<end){if(type==='archives')archivedInRange++;else counts[type]++;events.push({app:c.app,conversation:c.id,type,at});}
     }
-    const waiting=!c.closed&&!c.assignedTo, trialToFollow=!c.closed&&trialPending(c);
+    const waiting=!c.closed&&!c.assignedTo&&needsHuman(c), trialToFollow=!c.closed&&trialPending(c);
     if(c.closed&&trialPending(c))closedPending++;
     if(waiting)current.waiting++;
     if(trialToFollow)current.trialToFollow++;
