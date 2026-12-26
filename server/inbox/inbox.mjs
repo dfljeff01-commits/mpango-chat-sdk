@@ -5,6 +5,7 @@ const sw={
   "Trial inquiry":"Ombi la jaribio", "Trial source":"Chanzo cha ombi", "Trial topic":"Mada ya jaribio",
   "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
   "Mark followed up":"Weka alama kuwa limefuatiliwa", "Followed up":"Limefuatiliwa",
+  "Original seat":"Mhudumu wa awali",
   "Take trial review":"Pokea ukaguzi wa ombi",
   "Transfer inquiry":"Hamisha ombi",
   "Archive reason":"Sababu ya kuhifadhi",
@@ -251,7 +252,7 @@ async function refresh() {
         listMessages.append(item);
       }
       const label=tr(m.role==='assistant'?'Automated assistant: ':m.role==='agent'?(m.author==='self'?'You: ':m.author==='other'?'Other agent: ':'Agent: '):'Visitor: ')+m.text+
-        (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')):m.role==='assistant'&&m.source?' · '+tr('Source')+': '+m.source+' (v'+m.version+')':'');
+        (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')+(m.author==='other'&&m.originalSeat?' · '+tr('Original seat')+': '+m.originalSeat:'')):m.role==='assistant'&&m.source?' · '+tr('Source')+': '+m.source+' (v'+m.version+')':'');
       if (item.textContent!==label) item.textContent=label;
       if (m.role==='visitor'&&!m.displayed) pending.push(m.id);
     }

@@ -179,6 +179,46 @@ by('usage-open').onclick=()=>{
   by('usage-open').setAttribute('aria-expanded',String(!panel.hidden));
   if(scope.token&&!panel.hidden)void showUsage();
 };
+function routingEditor(owner,row,teams){
+  const section=el('section'), open=el('button','Edit routing and website');
+  open.type='button';open.setAttribute('aria-expanded','false');
+  const form=el('form');form.hidden=true;
+  open.onclick=()=>{
+    form.hidden=!form.hidden;open.setAttribute('aria-expanded',String(!form.hidden));
+  };
+  const add=(label,name,input,value)=>{
+    const wrapper=el('label',label+' ');input.name=name;input.value=value;
+    wrapper.append(input);form.append(wrapper);
+  };
+  const origin=el('input');origin.required=true;
+  add('Website address','origin',origin,row.origin);
+  const pick=optional=>{
+    const select=el('select');
+    if(optional)select.append(new Option('No relief seat',''));
+    for(const id of teams)select.append(new Option(id,id));
+    return select;
+  };
+  add('Primary seat','team',pick(false),row.team);
+  add('Relief seat','backup',pick(true),row.backup??'');
+  form.append(el('p','The script and application ID stay the same. If the primary seat changes, its open work follows the new primary. Remove a seat from both fields to stop its access to this application.'));
+  const save=el('button','Save routing');form.append(save);
+  const log=el('ul');log.setAttribute('aria-label','Routing and availability history');
+  const events=[...(row.routingHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+x.from.origin+' → '+x.to.origin+
+    ' · '+x.from.team+' / '+(x.from.backup||'none')+' → '+x.to.team+' / '+(x.to.backup||'none')+
+    (x.handoffs.length?' · '+x.handoffs.map(h=>h.id+' '+h.from+' → '+h.to).join('; '):' · No work reassigned')})),
+    ...(row.availabilityHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+(x.enabled?'Enabled':'Disabled')}))];
+  for(const record of events.sort((a,b)=>b.at.localeCompare(a.at)))log.append(el('li',record.at+' · '+record.text));
+  form.append(log);
+  form.onsubmit=async e=>{
+    e.preventDefault();if(!owns(owner)||save.disabled)return;save.disabled=true;
+    try{
+      await api(owner,'routing',{id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))});
+      await refresh(owner);if(owns(owner))notice('Routing saved. The application ID and snippet did not change.');
+    }catch(err){if(owns(owner))notice(err.message);}
+    finally{if(owns(owner))save.disabled=false;}
+  };
+  section.append(open,form);return section;
+}
 async function refresh(owner){
   const {org,teams,apps}=await api(owner,'apps');
   if(!owns(owner))return;
@@ -204,7 +244,8 @@ async function refresh(owner){
         if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
       }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
     };
-    card.append(toggle);
+    card.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
+    card.append(routingEditor(owner,row,teams));
     for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
       const wrapper=el('label',label), textarea=el('textarea');
       textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);

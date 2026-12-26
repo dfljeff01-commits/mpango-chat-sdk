@@ -78,3 +78,30 @@ the chat closed neither shows a reply to the visitor nor contacts them outside
 this site. Archived inquiries have their own event in the dated detail and are
 not counted as follow-ups. Older records remain pending if no completed
 disposition was recorded; the page does not invent a handling time.
+
+### Open and hand off a new rehearsal shop (V4)
+
+Keep the private state file and enable both `CHAT_SETUP=1` and
+`CHAT_ONBOARD=1` in the local service terminal. An operator gets the local
+operator code via `node examples/setup/access.mjs PRIVATE_STATE_FILE operator`.
+Open `http://127.0.0.1:4184/onboard`, enter an invented shop slug and two
+different seat slugs, then privately hand each generated code to its role.
+Clear the codes from the panel once shared. A shop administrator creates apps
+with the administrator code; seats sign in separately to the inbox. The
+existing two shops and their access are unchanged. This is not public signup.
+
+On an app card choose **Edit routing and website**. Use the exact loopback
+website address. Change the primary seat and optional relief seat without
+changing the app's ID, snippet, brand or knowledge scope. Active work from the
+outgoing primary or removed seats goes to the new primary, including closed
+chats with pending trial inquiries. Reassignment is logged; earlier messages
+keep the original author's identity. Removing a seat from both routing
+fields removes its access to this application, not to any other assignment.
+Already ended historical threads are retained. Changing website origins
+doesn't move a visitor's old browser session to another site.
+
+Check **Usage and work queue** before disabling. Disabling blocks new
+chats; previously unassigned outstanding work goes to the primary seat, while
+assigned work stays with its authorized owner. Re-enable to handle work
+through the application again. Use independent private state copies for
+rollback, never load updated onboarding state into an older service.

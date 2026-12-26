@@ -18,9 +18,18 @@ function load() {
     if (saved.version!==1 || !Array.isArray(saved.accounts) || !saved.guests ||
         !saved.agents || !saved.conversations) throw new Error('Unknown state format');
     const previous=saved.accounts;
-    saved.accounts=fresh().accounts.map(fixture=>{
+    const extra=[];
+    if(setupOrganizations.size)for(const shop of saved.setupShops??[]){
+      if(!/^[a-z][a-z0-9-]{2,14}$/.test(shop.org)||setupOrganizations.has(shop.org)||
+        !Array.isArray(shop.seats)||shop.seats.length<2||new Set(shop.seats).size!==shop.seats.length||
+        shop.seats.some(id=>!new RegExp('^'+shop.org+'-[a-z][a-z0-9-]{1,14}$').test(id)||fixtureSeats.some(s=>s.id===id)||extra.some(s=>s.id===id)))
+        throw Error('Invalid saved shop');
+      setupOrganizations.set(shop.org,shop.seats);
+      for(const id of shop.seats)extra.push({id,org:shop.org,apps:[]});
+    }
+    saved.accounts=[...fresh().accounts,...extra].map(fixture=>{
       const prior=saved.accounts.find(a=>a.id===fixture.id&&a.org===fixture.org);
-      return {...fixture,code:prior?.code??fixture.code};
+      return {...fixture,code:prior?.code??fixture.code??randomUUID()};
     });
     for(const [token,id] of Object.entries(saved.agents))
       if(!saved.accounts.some(a=>a.id===id&&previous.some(old=>old.id===id&&old.org===a.org)))delete saved.agents[token];
@@ -34,6 +43,8 @@ export let state=load();
 if(setupOrganizations.size){
   state.setupAdmins=Object.fromEntries([...setupOrganizations.keys()].map(org=>[org,state.setupAdmins?.[org]??randomUUID()]));
   state.managedApps??=[];
+  state.setupShops??=[];
+  if(process.env.CHAT_ONBOARD==='1')state.setupOperator??=randomUUID();
   for(const app of state.managedApps){
     const seats=setupOrganizations.get(app.org);
     if(!seats||!seats.includes(app.team)||(app.backup&&!seats.includes(app.backup))||apps.has(app.id))throw Error('Invalid saved setup application');

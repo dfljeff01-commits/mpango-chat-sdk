@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Local merchant onboarding</title><link rel="stylesheet" href="/setup.css">
+<main>
+<h1>Open a local rehearsal shop</h1>
+<p>Operator only. Invent all details. Share the generated role codes privately; do not put them in the website.</p>
+<form id="onboard">
+<label>Local operator code <input name="passcode" type="password" autocomplete="off" required></label>
+<label>Shop slug <input name="org" maxlength="15" required></label>
+<label>First seat slug <input name="first" maxlength="15" required></label>
+<label>Backup seat slug <input name="backup" maxlength="15" required></label>
+<button>Create rehearsal shop</button>
+</form>
+<p id="status" role="status"></p>
+<section id="result" hidden><h2>Private handoff</h2><dl id="codes"></dl><button id="clear" type="button">Clear displayed codes</button></section>
+<p><a href="/setup">Application setup</a> · <a href="/inbox">Agent inbox</a></p>
+</main><script type="module" src="/onboard.mjs"></script></html>

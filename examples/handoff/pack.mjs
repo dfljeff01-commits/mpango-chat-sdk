@@ -21,7 +21,7 @@ const files=[
  ...['MERCHANT.md','INTEGRATE.md','OPERATOR.md','verify.mjs'].map(f=>'examples/v3/'+f),
  'tests/delivery/v3-final.test.mjs',
  'tests/delivery/usage.test.mjs','tests/delivery/brand.test.mjs','tests/delivery/setup.test.mjs','examples/setup/README.md','examples/setup/access.mjs','examples/setup/host.mjs',
- 'server/inbox/usage.mjs','server/inbox/setup.css','server/inbox/setup.html','server/inbox/setup.mjs','server/inbox/setup-ui.mjs',
+ 'server/inbox/onboard.html','server/inbox/onboard-ui.mjs','server/inbox/usage.mjs','server/inbox/setup.css','server/inbox/setup.html','server/inbox/setup.mjs','server/inbox/setup-ui.mjs',
  'tests/delivery/trial.test.mjs','examples/trial/README.md','examples/trial/apps.json','examples/trial/serve.mjs',
  ...['README.md','apps.json','knowledge.json','counter.html','trade.html','trade.mjs','serve.mjs','access.mjs'].map(f=>'examples/mount/'+f),
  'examples/inbox/README.md','examples/inbox/serve.mjs',

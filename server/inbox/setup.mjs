@@ -1,13 +1,36 @@
 import {randomUUID} from 'node:crypto';
-import {apps,embed,loopback,mountManaged,setupOrganizations} from './apps.mjs';
-import {usageReport} from './usage.mjs';
+import {apps,embed,loopback,mountManaged,setupOrganizations,fixtureSeats} from './apps.mjs';
+import {usageReport,hasActivity,trialPending} from './usage.mjs';
 import {state,mutate} from './state.mjs';
 
 const sessions=new Map();
 const fields=['title','en','sw','color','dock'];
 const defaults=row=>({title:row.title,en:'Welcome! How can we help?',sw:'Karibu! Tunaweza kukusaidiaje?',color:'#0a504a',dock:'right'});
 const history=row=>row.brandHistory??[{version:1,values:defaults(row),actor:null,at:null,changed:[],action:'initial'}];
-const view=row=>({...row,...embed(row.id),brandHistory:history(row)});
+const openWork=c=>(!c.closed&&hasActivity(c))||trialPending(c);
+const view=row=>({...row,...embed(row.id),brandHistory:history(row),pendingCount:Object.values(state.conversations).filter(c=>c.app===row.id&&c.org===row.org&&openWork(c)).length});
+export async function onboard(req,res,{json,body,apiError}){
+  if(process.env.CHAT_ONBOARD!=='1'||!setupOrganizations.size)return apiError(res,404,'Local merchant onboarding is disabled.');
+  if(req.method!=='POST')return apiError(res,405,'Use the operator form.');
+  const {passcode,org,first,backup}=await body(req);
+  if(!state.setupOperator||passcode!==state.setupOperator)return apiError(res,401,'Use the local operator code.');
+  if(typeof org!=='string'||!/^[a-z][a-z0-9-]{2,14}$/.test(org)||
+    ![first,backup].every(x=>typeof x==='string'&&/^[a-z][a-z0-9-]{1,14}$/.test(x))||first===backup)
+    return apiError(res,400,'Use a 3–15 character shop slug and two different seat slugs, starting with a letter.');
+  const ids=[org+'-'+first,org+'-'+backup];
+  if(setupOrganizations.has(org)||[...apps.values()].some(a=>a.org===org)||
+    ids.some(id=>fixtureSeats.some(s=>s.id===id)||state.accounts.some(s=>s.id===id)))
+    return apiError(res,409,'A shop or seat with this name already exists.');
+  if(state.setupShops.length>=20)return apiError(res,409,'Local shop limit reached.');
+  const admin=randomUUID(), seats=ids.map(id=>({id,code:randomUUID(),org,apps:[]}));
+  mutate(next=>{
+    next.setupShops.push({org,seats:ids,createdAt:new Date().toISOString()});
+    next.setupAdmins[org]=admin;
+    next.accounts.push(...seats);
+  });
+  setupOrganizations.set(org,ids);
+  return json(res,201,{org,admin,seats:seats.map(({id,code})=>({id,code}))});
+}
 function brandValues(raw){
   if(!raw||!['title','en','sw'].every(key=>typeof raw[key]==='string'&&raw[key].trim()&&raw[key].trim().length<=(key==='title'?80:480))||
     !/^#[0-9a-f]{6}$/i.test(raw.color??'')||!['left','right'].includes(raw.dock)) return;
@@ -71,13 +94,54 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     mountManaged(row);
     return json(res,201,view(row));
   }
+  if(path==='/api/setup/routing'&&method==='POST'){
+    const {id,origin,team,backup,revision}=await body(req);
+    const own=state.managedApps.find(a=>a.org===org&&a.id===id);
+    if(!own)return apiError(res,404,'Choose an application from your shop.');
+    if(revision!==(own.routingRevision??0))return apiError(res,409,'Routing changed. Reload setup and try again.');
+    if(!teams.includes(team)||typeof backup!=='string'||(backup&&(!teams.includes(backup)||backup===team)))
+      return apiError(res,400,'Choose different receiving and backup seats from your shop.');
+    try{loopback(origin);}catch{return apiError(res,400,'Use an exact loopback origin without a trailing slash or path.');}
+    if(origin===own.origin&&team===own.team&&backup===(own.backup??''))return json(res,200,view(own));
+    const at=new Date().toISOString(), actor=org+' administrator', permitted=new Set([team,...(backup?[backup]:[])]);
+    // When the named primary changes, that seat's work follows the new primary,
+    // even when the outgoing seat remains eligible as an explicit backup.
+    const moved=Object.values(state.conversations).filter(c=>c.app===id&&c.org===org&&openWork(c)&&
+      c.assignedTo&&(!permitted.has(c.assignedTo)||(own.team!==team&&c.assignedTo===own.team)));
+    const updated={...own,origin,team,backup,routingRevision:revision+1,
+      routingHistory:[...(own.routingHistory??[]),{at,actor,from:{origin:own.origin,team:own.team,backup:own.backup??''},
+        to:{origin,team,backup},handoffs:moved.map(c=>({id:c.id,from:c.assignedTo,to:team}))}].slice(-50)};
+    mutate(next=>{
+      next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;
+      for(const seat of next.accounts.filter(a=>a.org===org)){
+        seat.apps=seat.apps.filter(app=>app!==id);
+        if(permitted.has(seat.id))seat.apps.push(id);
+      }
+      for(const c of moved){
+        const thread=next.conversations[c.id];
+        thread.assignedTo=team;
+        thread.transfers=(thread.transfers??0)+1;
+        if(trialPending(thread))thread.trial.lastAction={at,agentId:actor};
+      }
+    });
+    mountManaged(updated);return json(res,200,view(updated));
+  }
   if(path==='/api/setup/availability'&&method==='POST'){
     const {id,enabled}=await body(req);
     const own=state.managedApps.find(a=>a.org===org&&a.id===id);
     if(!own)return apiError(res,404,'Choose an application from your shop.');
     if(typeof enabled!=='boolean')return apiError(res,400,'Choose Enable or Disable.');
-    const updated={...own,enabled};
-    mutate(next=>{next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;});
+    if(enabled===own.enabled)return json(res,200,view(own));
+    const at=new Date().toISOString(), actor=org+' administrator';
+    const updated={...own,enabled,availabilityHistory:[...(own.availabilityHistory??[]),{enabled,at,actor}].slice(-50)};
+    mutate(next=>{
+      next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;
+      if(!enabled)for(const c of Object.values(next.conversations).filter(c=>c.org===org&&c.app===id&&openWork(c)&&!c.assignedTo)){
+        c.assignedTo=own.team;
+        c.takeoverReason??='agent_takeover';
+        if(trialPending(c))c.trial.lastAction={at,agentId:actor};
+      }
+    });
     mountManaged(updated);
     return json(res,200,view(updated));
   }

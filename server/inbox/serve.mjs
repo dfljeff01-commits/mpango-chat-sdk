@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
 import { hasActivity, trialPending } from './usage.mjs';
-import { setup, publicBrand } from './setup.mjs';
+import { setup, publicBrand, onboard } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
 
@@ -56,14 +56,16 @@ function reception(chat){
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
-const presentMessage=({agentId,...message},account)=>{
+const presentMessage=({agentId,...message},account,managed=false)=>{
   if(!account||message.role!=='agent')return message;
-  return {...message,author:agentId===account.id?'self':
+  return {...message,...(managed&&agentId&&state.accounts.some(a=>a.id===agentId&&a.org===account.org)?{originalSeat:agentId}:{}),author:agentId===account.id?'self':
     state.accounts.some(a=>a.id===agentId)?'other':'unknown'};
 };
 const root = new URL('../../', import.meta.url);
 const files = new Map([
   ['/setup', ['server/inbox/setup.html','text/html']],
+  ['/onboard', ['server/inbox/onboard.html','text/html']],
+  ['/onboard.mjs', ['server/inbox/onboard-ui.mjs','text/javascript']],
   ['/setup.css', ['server/inbox/setup.css','text/css']],
   ['/setup.mjs', ['server/inbox/setup-ui.mjs','text/javascript']],
   ['/inbox', ['server/inbox/index.html','text/html']],
@@ -134,7 +136,7 @@ return createServer(async (req,res) => {
     if (!path.startsWith('/api/')) {
       const file = files.get(path);
       if (method !== 'GET' || !file) return apiError(res,404,'Not found');
-      if (path === '/inbox'||path==='/setup') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      if (path === '/inbox'||path==='/setup'||path==='/onboard') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       let content=await readFile(new URL(file[0],root),'utf8');
       if (path === '/v1/frame.html') {
         const app=url.searchParams.get('appId'), reg=apps.get(app);
@@ -152,6 +154,7 @@ return createServer(async (req,res) => {
         (method === 'POST' && (req.headers.origin !== service || req.headers['content-type'] !== 'application/json'))) {
       return apiError(res,403,'Invalid request origin or content type');
     }
+    if(path==='/api/onboard')return await onboard(req,res,{json,body,apiError});
     if(path.startsWith('/api/setup/'))return await setup(req,res,path,{json,body,apiError,query:url.searchParams});
     if(method==='GET'&&path==='/api/app-state'){
       const row=apps.get(url.searchParams.get('app')),parent=url.searchParams.get('parent');
@@ -217,7 +220,8 @@ return createServer(async (req,res) => {
   }
 }).listen(4184,'127.0.0.1',()=>{
   console.log('Agent inbox: '+service+'/inbox\nSynthetic sign-in code: '+state.accounts[0].code);
-  for (const a of state.accounts.slice(1)) console.log(a.id+' code: '+a.code);
+  const opened=new Set((state.setupShops??[]).map(shop=>shop.org));
+  for (const a of state.accounts.slice(1))if(!opened.has(a.org))console.log(a.id+' code: '+a.code);
 });
 
 }
@@ -259,6 +263,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     }else{
       if(guestId!==id)return apiError(res,401,'Not a conversation member');
       const row=apps.get(chat?.app);
+      if(row?.managed&&!row.parents.includes(chat?.parent))return apiError(res,401,'Visitor site has changed');
       if(chat?.guestScope||row?.guestOrigin){
         const identity=await guestIdentity(req,row);
         if(identity.status)return guestError(res,identity.status);
@@ -281,7 +286,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     return json(res,200,{ok:true});
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
-  if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
+  if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account,apps.get(chat.app)?.managed)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat),
     ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp),
       pending:trialPending(chat),archived:chat.trial.archived??null,owner:chat.assignedTo,
