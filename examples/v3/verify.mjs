@@ -5,12 +5,12 @@ import {spawnSync} from 'node:child_process';
 const root=fileURLToPath(new URL('../../',import.meta.url));
 const env={...process.env,PLAYWRIGHT_PACKAGE:join(root,'examples/react/node_modules/playwright')};
 const dirs=[];
-for(const key of ['MPANGO_V25_PACKAGE','MPANGO_V2_PACKAGE','MPANGO_PRIOR_PACKAGE','CHROMIUM_PATH']){
+for(const key of ['MPANGO_V3_PACKAGE','MPANGO_V25_PACKAGE','MPANGO_V2_PACKAGE','MPANGO_PRIOR_PACKAGE','CHROMIUM_PATH']){
   if(!env[key]||!isAbsolute(env[key]))throw Error('Set '+key+' to its absolute path.');
   await access(env[key]);
   if(key!=='CHROMIUM_PATH')dirs.push(await realpath(env[key]));
 }
-if(new Set([await realpath(root),...dirs]).size!==4)throw Error('Use four distinct package directories.');
+if(new Set([await realpath(root),...dirs]).size!==5)throw Error('Use five distinct package directories.');
 for(const key of ['CHAT_ONBOARD','CHAT_SETUP','CHAT_ASSISTANT','CHAT_ASSISTANT_APPS','CHAT_KNOWLEDGE_FILE','CHAT_APPS_FILE','CHAT_STATE_FILE','SESSION_CHAT','SESSION_MANAGED_SHOP','SESSION_SECOND_SHOP'])delete env[key];
 const files=[];
 for(const group of ['inbox','widget','delivery']){

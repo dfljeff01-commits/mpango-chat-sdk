@@ -1,0 +1,109 @@
+# V4.0 rehearsal: maintainer and CTO
+
+Local loopback only. Use a fictional shop and private disposable files. No
+production or customer data. See [merchant steps](MERCHANT.md) and [host steps](INTEGRATE.md).
+
+## Prepare
+
+From the exact candidate checkout run `node examples/handoff/pack.mjs NEW_ABSOLUTE_DIRECTORY`.
+The parent must exist and the output must be new and outside the source.
+Run the following from that package. Start the local service on 4184 and,
+in another terminal, serve the private HTML file on 4198 with
+`node examples/handover/host.mjs ABSOLUTE_PATH_TO_MERCHANT_HTML`.
+Keep track of that absolute path across terminals.
+
+POSIX:
+```sh
+private="$(mktemp -d)"
+cp examples/handover/blank.html "$private/merchant.html"
+export CHAT_SETUP=1 CHAT_ONBOARD=1 CHAT_STATE_FILE="$private/state.json"
+node server/inbox/serve.mjs
+```
+
+PowerShell:
+```powershell
+$private = Join-Path ([IO.Path]::GetTempPath()) ('mpango-v4-' + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $private | Out-Null
+Copy-Item -LiteralPath examples/handover/blank.html -Destination (Join-Path $private 'merchant.html')
+$env:CHAT_SETUP = '1'
+$env:CHAT_ONBOARD = '1'
+$env:CHAT_STATE_FILE = Join-Path $private 'state.json'
+node server/inbox/serve.mjs
+```
+
+1. Check `http://127.0.0.1:4184/inbox` and the blank
+   `http://127.0.0.1:4198`. In a separate terminal use
+   `node examples/setup/access.mjs ABSOLUTE_PRIVATE_STATE_FILE operator`.
+   Enter the result privately in `http://127.0.0.1:4184/onboard`.
+2. Open a new fictional shop with two different seats. Hand the proper code
+   only to each rehearsal role; use **Clear displayed codes** when finished.
+   If needed, recover your own synthetic role with the same utility and
+   `admin SHOP` or `seat SEAT`. Never paste codes into Git, screenshots,
+   chat transcripts sent to reviewers, or the website.
+3. Time preparation and new-shop opening separately. Start merchant timing
+   when the service and merchant/seat roles are ready. Record app setup/copy,
+   embedding and enablement, then the first human reply visible to the visitor.
+   Browser automation is a rehearsal with known steps, not first-use evidence.
+   Record where a new person needs help in a separate human trial.
+4. Reproduce previously accepted flows with the full suite: English/Kiswahili
+   citations, real handoff, closed pending trial, shift change, and ledger.
+   Validate the React member route, host's own login/navigation/form, and
+   unmount. Use [the member demo](../session/README.md); install locked
+   dependencies with `npm ci --prefix examples/react --ignore-scripts`.
+
+## Use the original package for upgrade and rollback
+
+Build each reference from its own source and its own packager:
+
+| Package | Exact source commit | Verification variable |
+| --- | --- | --- |
+| V3.0 | `78ae37eb81e20c2f5b1eea58838c6f4652454a4e` | `MPANGO_V3_PACKAGE` |
+| V2.5 | `50e2dc231573bf0b19b98147993625c2e66e52fe` | `MPANGO_V25_PACKAGE` |
+| V2.0 | `30d6680e6c723d3638c9d2e9632e10401dc9d1d2` | `MPANGO_V2_PACKAGE` |
+| Prior React | `ec4da82465122ccc74e3d090aa6e219db7b3babe` | `MPANGO_PRIOR_PACKAGE` |
+
+From a checkout that contains those commits, use
+`git archive --format=tar --output=ABSOLUTE_ARCHIVE_PATH EXACT_COMMIT`,
+extract it to a newly created source directory with
+`tar -xf ABSOLUTE_ARCHIVE_PATH -C ABSOLUTE_SOURCE_DIRECTORY`, then run that
+directory's `node examples/handoff/pack.mjs NEW_ABSOLUTE_PACKAGE_PATH`.
+Keep all five package directories and private state files separate. Install
+locked dependencies in each, not in the original source directories.
+
+Use V3 to create an enabled HTML app, publish a brand, make a visitor inquiry
+and leave a trial pending. Exercise signed-in React help with the frozen
+local fixture. Keep the exact public snippets, origins and config paths.
+Stop the V3 writer; make an untouched backup and a separate V4 working copy
+of its state. Start V4 with that copy and old settings. Verify the old app,
+brand, prior messages and pending trial; make a new synthetic change.
+
+To roll back, stop V4, save its **entire** working copy to a private archive,
+and copy the untouched V3 backup to a new restore file. Start the actual V3
+package with the original settings and the restore file, never the V4 file.
+Verify the original app, host, brand, messages and pending status. New shops,
+apps, knowledge, replies and changes made in V4 stay in the V4 archive
+only. They are not reconciled into V3 or silently discarded. After sign-off,
+remove only this rehearsal's private files and archive if no evidence is
+needed. A real migration requires a separate approved retention plan.
+
+## Verify and clean up
+
+On both POSIX and PowerShell, set the four absolute package variables above
+and `CHROMIUM_PATH` to an actual browser executable. Have all rehearsal
+processes stopped. Run the same entry point from the new package:
+
+```
+node ./examples/v4/verify.mjs
+```
+
+Check the exit status (`$?` in POSIX, `$LASTEXITCODE` in PowerShell), counts,
+timings, test browser/OS and the distinct old/new packages used. For a
+missing app, first check the exact origin/port, whether the private service
+is running and whether the app is enabled. For member help, check the host
+contract instead of switching to anonymous. Leave original support available.
+Disable the sample app, remove/unmount the widget, stop the terminal processes,
+then dispose of the dedicated rehearsal files as directed above. The whitelist
+package contains no credentials, state, dependencies, browser profile or run
+logs. Keep the exact-candidate MJ and Lee results separate. CTO reruns on
+native Windows; Linux tests do not establish native, real-device, real-host
+or first-time-person readiness. No merge or deployment is implied.

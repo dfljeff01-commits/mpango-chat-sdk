@@ -1,0 +1,24 @@
+# New shop: get one human reply
+
+1. Use the practice shop administrator code at
+   `http://127.0.0.1:4184/setup`. Create an **Anonymous website** app with
+   your exact rehearsal origin, primary seat and relief seat. Leave trial
+   inquiries off unless you are ready to receive them.
+2. Copy the HTML snippet. Ask the host developer to put it in the practice
+   page, then enable your preview. Keep the existing support link.
+3. In a visitor tab, open chat and ask one fictional question. At
+   `http://127.0.0.1:4184/inbox`, sign in with the correct seat, accept and
+   send a reply. Verify the reply in the visitor tab, not only in the inbox.
+4. Use **Manage local knowledge** to draft and preview English/Kiswahili
+   questions, sources and answers. Publish, then explicitly enable. Test
+   each language and an unknown question. Withdraw an obsolete entry; a
+   request for human help belongs in the human queue.
+5. To hand over, change the primary and relief seats and check **Usage and
+   work queue**. Ending chat does not clear a confirmed trial. Reassign or
+   review the closed inquiry; archive with a reason when you cannot reply.
+   An archive is not outreach and does not mark it followed up.
+
+Use brand preview before publishing. Restore an earlier version if needed.
+To stop reception, check outstanding work first, then disable the app and
+ask the developer to remove the embed. Existing records remain with the
+legitimate seats. [Host instructions](INTEGRATE.md)
