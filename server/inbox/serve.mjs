@@ -43,6 +43,11 @@ function reception(chat){
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
+const presentMessage=({agentId,...message},account)=>{
+  if(!account||message.role!=='agent')return message;
+  return {...message,author:agentId===account.id?'self':
+    state.accounts.some(a=>a.id===agentId)?'other':'unknown'};
+};
 const root = new URL('../../', import.meta.url);
 const files = new Map([
   ['/inbox', ['server/inbox/index.html','text/html']],
@@ -163,7 +168,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     return json(res,200,{ok:true});
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
-  if (method==='GET' && !action) return json(res,200,{messages:chat.messages,closed:Boolean(chat.closed),transfers:chat.transfers??0,
+  if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),
     ...(account?{takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
@@ -185,7 +190,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     if (result.status==='invalid') return apiError(res,400,'Invalid knowledge query');
     return json(res,200,result);
   }
-  if (action==='transfer'||action==='close'||action==='message') {
+  if (action==='transfer'||action==='close') {
     if (chat.closed) return apiError(res,409,'Conversation ended');
   }
   if (action==='transfer'||action==='close') {
@@ -218,35 +223,53 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if (action==='message') {
     if (typeof data?.text!=='string'||!data.text.trim()||data.text.length>500 ||
         typeof data.requestId!=='string'||!/^([0-9a-f-]{36})$/.test(data.requestId)) return apiError(res,400,'Invalid message');
+    const early=!account&&data.ackAfterSave===true;
+    // A retry of an already stored visitor question can acknowledge while
+    // the first request's assistant work is still queued or running.
+    if(early){
+      const saved=chat.messages.find(m=>m.role==='visitor'&&m.requestId===data.requestId);
+      if(saved)return saved.text===data.text?json(res,200,{message:presentMessage(saved)}):apiError(res,409,'Retry text changed');
+    }
     const save=async()=>{
-      let active=lookup(state.conversations,id);
-      if(!active||active.closed)return apiError(res,409,'Conversation ended');
+      const active=lookup(state.conversations,id);
+      if(!active)return apiError(res,409,'Conversation ended');
       if(!account&&lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
-      const prior=active.messages.find(m=>m.requestId===data.requestId&&m.role===role);
+      const prior=active.messages.find(m=>m.requestId===data.requestId&&m.role===role&&
+        (!account||m.agentId===account.id));
       if(prior){
         if(prior.text!==data.text)return apiError(res,409,'Retry text changed');
-        return json(res,200,{message:prior});
+        return json(res,200,{message:presentMessage(prior,account)});
       }
-      let answer;
+      if(active.closed)return apiError(res,409,'Conversation ended');
+      // Save the question before yielding to evidence selection. Agent actions
+      // do not take the visitor write lock, and can already see the question.
+      const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false,
+        ...(account?{agentId:account.id}:{})};
+      mutate(next=>{next.conversations[id].messages.push(message);});
+      if(early)json(res,201,{message:presentMessage(message)});
       if(!account&&reception(active)==='assistant'){
         const language=data.language==='sw'?'sw':'en';
-        const selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,{language,question:data.text}),assistantOptions);
-        active=lookup(state.conversations,id);
-        if(lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
-        if(!active||active.closed)return apiError(res,409,'Conversation ended');
-        if(reception(active)==='assistant'){
-          answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
-            text:selected.text??fallbackText[language]};
+        const query={language,question:message.text};
+        let selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,query),assistantOptions);
+        const current=lookup(state.conversations,id);
+        if(lookup(state.guests,token)===id&&current&&reception(current)==='assistant'){
+          // Reopen the catalog immediately before the synchronous commit.
+          // Compare the evidence for this same question, scope and language.
+          if(selected.kind==='answer'){
+            const fresh=assistantEvidence(knowledgeFile,apps,current,query);
+            const e=fresh[0];
+            if(fresh.length!==1||e.id!==selected.entryId||e.language!==language||
+               e.answer!==selected.text||e.source!==selected.source||e.version!==selected.version)
+              selected={kind:'fallback'};
+          }
+          const answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
+            text:selected.text??fallbackText[language],replyTo:message.id};
+          try {mutate(next=>{next.conversations[id].messages.push(answer);});}
+          catch {console.error('Automatic reply was not saved. The visitor question is already recorded.');}
         }
       }
-      const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false};
-      if(answer)answer.replyTo=message.id;
-      mutate(next=>{
-        const current=next.conversations[id];
-        current.messages.push(message);
-        if(answer&&reception(current)==='assistant')current.messages.push(answer);
-      });
-      return json(res,201,{message});
+      // A later handoff or close cannot invalidate a persisted question.
+      if(!early)return json(res,201,{message:presentMessage(message,account)});
     };
     return !account&&assistantFor(chat)?await orderedVisitorWrite(id,save):await save();
   }

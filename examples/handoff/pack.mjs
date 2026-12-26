@@ -13,9 +13,9 @@ if(!isAbsolute(outside)&&outside!=='..'&&!outside.startsWith('..'+sep)) throw ne
 const files=[
  'examples/handoff/host.mjs','examples/handoff/check-react-transition.mjs','examples/handoff/pack.mjs','examples/handoff/README.md',
  'examples/handoff/V2-QUICKSTART.md','examples/handoff/V2-VERIFY.md','examples/handoff/quickstart-knowledge.json',
- 'tests/delivery/pack.test.mjs','tests/delivery/react-version.test.mjs','tests/delivery/quickstart.test.mjs','tests/delivery/local-browser.mjs',
+ 'tests/delivery/pack.test.mjs','tests/delivery/authorship.test.mjs','tests/delivery/react-version.test.mjs','tests/delivery/quickstart.test.mjs','tests/delivery/local-browser.mjs',
  'examples/inbox/README.md','examples/inbox/serve.mjs',
- 'examples/knowledge/README.md','examples/knowledge/sample.json','tests/inbox/knowledge.test.mjs',
+ 'examples/knowledge/README.md','examples/knowledge/sample.json','tests/inbox/knowledge.test.mjs','tests/inbox/repair.test.mjs',
  'server/inbox/assistant.mjs','tests/inbox/assistant.test.mjs',
  'examples/plain-html/README.md','examples/plain-html/serve.mjs','examples/plain-html/index.html',
  'examples/plain-html/host.css','examples/plain-html/contact.html','examples/plain-html/request-received.html',

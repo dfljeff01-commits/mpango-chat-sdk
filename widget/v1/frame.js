@@ -221,7 +221,7 @@
     try {
       await ensureSession();
       remember();
-      await api(thread("message"),retry);
+      await api(thread("message"),{...retry,ackAfterSave:true});
       input.value="";
       retry=undefined;
       remember();

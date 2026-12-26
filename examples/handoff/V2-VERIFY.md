@@ -29,7 +29,7 @@ The application rehearsal and tests use loopback only.
 env -u CHAT_ASSISTANT -u CHAT_ASSISTANT_APPS -u CHAT_KNOWLEDGE_FILE -u CHAT_STATE_FILE \
   PLAYWRIGHT_PACKAGE="$PWD/examples/react/node_modules/playwright" \
   node --test --test-concurrency=1 tests/inbox/*.test.mjs tests/widget/*.test.mjs \
-    tests/delivery/pack.test.mjs tests/delivery/quickstart.test.mjs
+    tests/delivery/pack.test.mjs tests/delivery/quickstart.test.mjs tests/delivery/authorship.test.mjs
 ```
 
 The 59 inherited checks include the original 38 plus 9 dock, 2 catalog,
@@ -92,3 +92,21 @@ For hand-run C1, start timing after the inbox is ready and the external
 page is still blank. Stop after the visitor sees the human reply. Report
 browser/version, elapsed time, whether any help was used, and separately
 whether results were scripted, human-operated or independently verified.
+
+
+## Final-review regressions
+
+The local inbox saves a submitted question before attempting an automatic
+answer. The widget acknowledges that saved question while selection is pending;
+a later handoff, close or restart does not undo it. Pending automatic work
+does not resume after restart. Knowledge is checked again immediately before
+publishing an automated answer; an invalidated selection is not reused. Old
+answers remain historical records. New agent replies store a server-owned
+attribution; legacy replies are neutral, and visitors never receive it.
+
+The package test compares normalized relative paths with both path styles.
+It checks real file and directory links where permitted. On Windows, if native
+symlinks are denied, the test uses a directory junction to exercise the
+destination and linked source-parent boundaries without elevated privileges.
+The test reports the actual platform and branch; lexical Windows path coverage
+on another OS is not native Windows acceptance.

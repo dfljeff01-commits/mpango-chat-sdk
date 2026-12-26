@@ -7,7 +7,7 @@ const sw={
   "Automated assistant: ":"Msaidizi otomatiki: ", "Source":"Chanzo", "Human support requested.":"Mgeni ameomba msaada wa mhudumu.",
   "Agent took over.":"Mhudumu amechukua mazungumzo.",
   "Selected":"Yaliyochaguliwa", "Accept conversation":"Pokea mazungumzo", "Conversation messages":"Ujumbe wa mazungumzo",
-  "Reply":"Jibu", "Send reply":"Tuma jibu", "You: ":"Wewe: ", "Visitor: ":"Mgeni: ",
+  "Reply":"Jibu", "Send reply":"Tuma jibu", "You: ":"Wewe: ", "Other agent: ":"Mhudumu mwingine: ", "Agent: ":"Mhudumu: ", "Visitor: ":"Mgeni: ",
   "Unread":"Hazijasomwa", "Assigned to another agent":"Yamekabidhiwa mhudumu mwingine",
   "Displayed to visitor":"Umeonyeshwa kwa mgeni", "Accepted by local service":"Umepokelewa na huduma ya ndani",
   "Transfer to":"Hamishia kwa", "Transfer conversation":"Hamisha mazungumzo",
@@ -189,7 +189,7 @@ async function refresh() {
         item.id='m-'+m.id;
         listMessages.append(item);
       }
-      const label=tr(m.role==='assistant'?'Automated assistant: ':m.role==='agent'?'You: ':'Visitor: ')+m.text+
+      const label=tr(m.role==='assistant'?'Automated assistant: ':m.role==='agent'?(m.author==='self'?'You: ':m.author==='other'?'Other agent: ':'Agent: '):'Visitor: ')+m.text+
         (m.role==='agent'?(' · '+tr(m.displayed?'Displayed to visitor':'Accepted by local service')):m.role==='assistant'&&m.source?' · '+tr('Source')+': '+m.source+' (v'+m.version+')':'');
       if (item.textContent!==label) item.textContent=label;
       if (m.role==='visitor'&&!m.displayed) pending.push(m.id);
