@@ -1,0 +1,68 @@
+{
+  "schema": 1,
+  "apps": [
+    {
+      "id": "elm_preview",
+      "org": "elm",
+      "title": "Elm Wholesale Preview",
+      "locale": "en",
+      "enabled": true,
+      "assistant": true,
+      "trial": true,
+      "knowledgeScope": "elm",
+      "parents": [
+        "http://127.0.0.1:4198"
+      ],
+      "team": [
+        "elm-intake"
+      ]
+    },
+    {
+      "id": "linden_member",
+      "org": "linden",
+      "title": "Linden account help",
+      "locale": "en",
+      "enabled": true,
+      "assistant": false,
+      "knowledgeScope": "linden_member",
+      "parents": [
+        "http://127.0.0.1:4197"
+      ],
+      "memberOrigin": "http://127.0.0.1:4197",
+      "team": [
+        "linden-help"
+      ]
+    },
+    {
+      "id": "linden_guest",
+      "org": "linden",
+      "title": "Linden visitor support",
+      "locale": "en",
+      "enabled": true,
+      "assistant": false,
+      "knowledgeScope": "linden_guest",
+      "parents": [
+        "http://127.0.0.1:4197"
+      ],
+      "team": [
+        "linden-help"
+      ]
+    },
+    {
+      "id": "rowan_member",
+      "org": "rowan",
+      "title": "Rowan account help",
+      "locale": "en",
+      "enabled": true,
+      "assistant": false,
+      "knowledgeScope": "rowan_member",
+      "parents": [
+        "http://127.0.0.1:4197"
+      ],
+      "memberOrigin": "http://127.0.0.1:4197",
+      "team": [
+        "rowan-help"
+      ]
+    }
+  ]
+}

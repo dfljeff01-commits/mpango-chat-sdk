@@ -1,5 +1,6 @@
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
+import {readFile} from 'node:fs/promises';
 import {embed} from '../../server/inbox/apps.mjs';
 
 const origin='http://127.0.0.1:4197';
@@ -10,6 +11,13 @@ const personas=new Map([
   ['rowan-lee',{app:'rowan_member',org:'rowan',member:'lee',label:'Rowan / Lee'}]
 ]);
 const sessions=new Map(), tickets=new Map();
+const assets=new Map([
+  ['/react.js','../react/node_modules/react/umd/react.development.js'],
+  ['/react-dom.js','../react/node_modules/react-dom/umd/react-dom.development.js'],
+  ['/react-bridge.mjs','../react/react-bridge.mjs'],
+  ['/react-hook.mjs','../../packages/react/index.mjs'],
+  ['/saas/support.mjs','support.mjs']
+]);
 function getSession(id){
   const session=sessions.get(id);
   if(session&&session.until>Date.now())return session;
@@ -33,7 +41,13 @@ createServer(async(req,res)=>{
     const id=req.headers.cookie?.match(/(?:^|; )synth_saas=([a-f0-9-]{36})(?:;|$)/)?.[1];
     const session=getSession(id);
     const off=process.env.SESSION_CHAT==='0'||url.searchParams.get('chat')==='off';
-    const q=off?'?chat=off':'';
+    const react=url.searchParams.get('view')==='react';
+    const flags=new URLSearchParams();
+    if(off)flags.set('chat','off');
+    if(react)flags.set('view','react');
+    const q=flags.size?'?'+flags.toString():'';
+    if(req.method==='GET'&&assets.has(pathname))
+      return reply(200,await readFile(new URL(assets.get(pathname),import.meta.url)),'text/javascript');
     if(pathname==='/chat-verify'&&req.method==='POST'){
       if(req.headers.origin||req.headers['content-type']!=='application/json')return json(403,{});
       const auth=req.headers.authorization?.match(/^HostSession ([a-f0-9-]{36})$/)?.[1];
@@ -75,7 +89,11 @@ createServer(async(req,res)=>{
     }
     if(req.method!=='GET'||!['/saas/','/saas/help','/saas/guest'].includes(pathname))return reply(404,'Not found');
     const guest=pathname==='/saas/guest';
-    const snippet=off?'':guest?embed('linden_guest').html:session?embed(session.app).html:'';
+    const cfg=off?null:guest?embed('linden_guest'):session?embed(session.app):null;
+    const reactHelp=react&&!guest;
+    const reactHtml=reactHelp?`<section id="support-root"${cfg?' data-script="'+cfg.react.replaceAll('&','&amp;')+'"':''}></section>
+      <script src="/react.js"></script><script src="/react-dom.js"></script><script type="importmap">{"imports":{"react":"/react-bridge.mjs"}}</script><script type="module" src="/saas/support.mjs"></script>`:'';
+    const snippet=reactHelp?reactHtml:cfg?.html??'';
     reply(200,`<!doctype html><html lang="en"><meta charset="utf-8"><title>Fictional SaaS</title>
       <h1>${guest?'Visitor support':pathname==='/saas/help'?'Account help':'Sample dashboard'}</h1>
       <p id="identity">${session?.label??'Signed out'}</p>
@@ -85,7 +103,9 @@ createServer(async(req,res)=>{
       <button name="who" value="">Sign out</button></form>
       <button id="expire" type="button" ${session?'':'hidden'}>Simulate session expiry</button>
       <form action="/saas/saved${q}" method="post"><label>Sample preference<input name="sample" required></label><button>Save preferences</button></form>
-      ${off?'<p>Account chat disabled. Existing help remains available.</p>':snippet || '<p>Sign in for account help.</p>'}
+      <p id="existing">Existing account support: use the local help desk.</p>
+      ${off?'<p>Account chat disabled. Existing help remains available.</p>':''}
+      ${snippet || (!off?'<p>Sign in for account help.</p>':'')}
       <script>
         document.getElementById('identity-form').addEventListener('submit',()=>window.dispatchEvent(new Event('mpango:identity-changing')));
         document.getElementById('expire').addEventListener('click',()=>fetch('/saas/expire',{method:'POST',body:new URLSearchParams()}));

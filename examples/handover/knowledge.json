@@ -1,0 +1,9 @@
+{
+  "schema":1,
+  "entries":[
+    {"id":"elm:hours-en","org":"elm","app":"elm_preview","language":"en","question":"When are you open?","answer":"The fictional Elm desk opens at ten in the morning.","source":"Elm sample desk hours","version":1,"status":"published"},
+    {"id":"elm:hours-sw","org":"elm","app":"elm_preview","language":"sw","question":"Mnafungua lini?","answer":"Dawati la mfano la Elm linafunguliwa saa nne asubuhi.","source":"Saa za mfano za Elm","version":1,"status":"published"},
+    {"id":"elm:catalog-en","org":"elm","app":"elm_preview","language":"en","question":"What is in the sample catalog?","answer":"The fictional Elm catalog shows demonstration stationery, not items for sale.","source":"Elm sample catalog","version":1,"status":"published"},
+    {"id":"elm:catalog-sw","org":"elm","app":"elm_preview","language":"sw","question":"Kuna nini kwenye katalogi ya mfano?","answer":"Katalogi ya mfano ya Elm ina vifaa vya kuandikia vya maonyesho, si bidhaa za kuuzwa.","source":"Katalogi ya mfano ya Elm","version":1,"status":"published"}
+  ]
+}

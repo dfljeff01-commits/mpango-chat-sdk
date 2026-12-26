@@ -19,7 +19,7 @@
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;
 
-  const memberPath = script.dataset.mpangoSession;
+  const memberPath = script.dataset.mpangoSession ?? (url.searchParams.get("session")==="host"?"/saas/chat-session":undefined);
   if (memberPath !== undefined && (!human || memberPath !== "/saas/chat-session")) return;
 
   let instance;

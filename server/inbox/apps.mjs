@@ -58,5 +58,5 @@ export function embed(app){
   const query=new URLSearchParams({appId:app,mode:'human',locale:row.locale});
   const url=localService+'/v1/widget.js?'+query;
   const member=row.memberOrigin?' data-mpango-session="/saas/chat-session"':'';
-  return {html:'<script async'+member+' src="'+url.replaceAll('&','&amp;')+'"></script>',react:url};
+  return {html:'<script async'+member+' src="'+url.replaceAll('&','&amp;')+'"></script>',react:row.memberOrigin?url+'&session=host':url};
 }
