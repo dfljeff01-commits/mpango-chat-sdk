@@ -170,4 +170,90 @@ test('merchant usage: authorized handoff and reconciled events across retries, r
   assert.deepEqual(await totals(box),['2','2','1','1']);
   await box.getByText('Waiting for an agent now: 1',{exact:true}).waitFor();
   assert.equal(Object.values((await disk()).conversations).filter(c=>c.app==='alder_amber').length,2);
+
+  // The first inquiry was followed up and closed. Close a second without a reply.
+  const secondId=Object.values((await disk()).conversations).find(c=>c.app==='alder_amber'&&c.id!==id).id;
+  await ff.getByRole('button',{name:'Ask about a trial'}).click();
+  await ff.getByRole('button',{name:'Review request'}).click();
+  await ff.getByRole('button',{name:'Confirm request'}).click();
+  await ff.getByText('Trial inquiry received. Waiting for a human agent.',{exact:true}).waitFor();
+  const secondAgent=async seat=>{
+    const p=await page(b,service+'/inbox?conversation='+secondId);
+    await p.locator('#code').fill((await disk()).accounts.find(x=>x.id===seat).code);
+    await p.getByRole('button',{name:'Sign in',exact:true}).click();
+    await p.getByText('Selected '+secondId,{exact:true}).waitFor();
+    return p;
+  };
+  const closer=await secondAgent('alder-care');
+  await closer.getByRole('button',{name:'Accept conversation'}).click();
+  await closer.getByText('Ending the conversation keeps this inquiry pending.',{exact:false}).waitFor();
+  await fresh.close();
+  await closer.getByRole('button',{name:'End conversation'}).click();
+  await closer.getByText('Conversation ended.',{exact:true}).last().waitFor();
+  box=await refresh(a,'alder_amber');
+  await box.getByText('Closed chat inquiries still pending: 1',{exact:true}).waitFor();
+  assert.deepEqual(await totals(box),['2','2','2','1']);
+  await a.getByLabel('Inquiry view').selectOption('closed');
+  let item=box.getByRole('listitem').filter({hasText:secondId});
+  await item.getByRole('link',{name:'Open in agent inbox'}).waitFor();
+  assert.equal(await box.getByRole('list',{name:'Active conversations'}).locator('li').count(),1);
+  assert.match(await item.textContent(),/Chat ended.*No agent reply yet.*alder-care/);
+  await stop(s.p);
+  // Rehearse a legacy V3 closed record without the newer optional handling metadata.
+  const legacy=await disk();
+  delete legacy.conversations[secondId].trial.lastAction;
+  await writeFile(file,JSON.stringify(legacy));s=await live();
+  a=await admin('alder');
+  box=await refresh(a,'alder_amber');
+  await box.getByText('Closed chat inquiries still pending: 1',{exact:true}).waitFor();
+  const reopened=await secondAgent('alder-care');
+  await reopened.getByText('Last handled (UTC): Not recorded',{exact:false}).waitFor();
+  assert.equal(await reopened.getByRole('button',{name:'Send reply'}).isVisible(),false);
+  assert.equal(await reopened.getByRole('button',{name:'Mark followed up'}).isVisible(),false);
+  await reopened.getByLabel('Transfer to').selectOption('alder-orders');
+  await reopened.getByRole('button',{name:'Transfer inquiry'}).click();
+  const reviewer=await secondAgent('alder-orders');
+  await reviewer.getByText('Owner: alder-orders',{exact:false}).waitFor();
+  await reviewer.getByLabel('Archive reason').selectOption('no_reply_channel');
+  const archiveCodes=[];
+  await reviewer.route(service+'/api/conversation/*/trial-archive',async route=>{
+    const first=await route.fetch(), second=await route.fetch();
+    archiveCodes.push(first.status(),second.status());await route.fulfill({response:second});
+  });
+  await reviewer.getByRole('button',{name:'Archive inquiry'}).click();
+  await reviewer.getByText(/Archived inquiry .*alder-orders.*no reply channel/).waitFor();
+  assert.deepEqual(archiveCodes,[200,200]);
+  const saved=(await disk()).conversations[secondId];
+  assert.equal(saved.closed,true);
+  assert.equal(saved.assignedTo,'alder-orders');
+  assert.equal(saved.trial.archived.reason,'no_reply_channel');
+  assert.equal(saved.trial.archived.agentId,'alder-orders');
+  assert.equal(saved.trial.followedUp,undefined);
+  assert.equal(saved.messages.some(m=>m.role==='agent'),false);
+  box=await refresh(a,'alder_amber');
+  await box.getByText('Closed chat inquiries still pending: 0',{exact:true}).waitFor();
+  assert.deepEqual(await totals(box),['2','2','2','1']);
+  await box.getByText('Archived in selected dates: 1',{exact:false}).waitFor();
+  await a.getByLabel('Inquiry view').selectOption('archived');
+  await box.getByText(/Archived: Closed chat; no reply channel/).waitFor();
+  await box.getByText('Event details for selected dates (8)',{exact:true}).click();
+  await box.getByText(saved.trial.archived.at+' · alder_amber · '+secondId+' · Inquiry archived',{exact:true}).waitFor();
+  await stop(s.p);s=await live();
+  assert.deepEqual((await disk()).conversations[secondId],saved);
+});
+
+
+test('legacy closed trial remains pending without fabricated follow-up or handling time',()=>{
+  const state={managedApps:[{id:'demo',org:'shop',team:'seat',enabled:true}],
+    conversations:{legacy:{id:'legacy',app:'demo',org:'shop',assignedTo:'seat',closed:true,messages:[],
+      trial:{receivedAt:'2026-01-02T04:00:00.000Z'}}}};
+  const q=new URLSearchParams({from:'2026-01-02',to:'2026-01-02'});
+  const result=usageReport(state,'shop',q);
+  assert.equal(result.closedPending,1);
+  assert.equal(result.counts.trialInquiries,1);
+  assert.equal(result.counts.followUps,0);
+  assert.equal(result.archivedInRange,0);
+  assert.equal(result.tasks[0].handledAt,null);
+  assert.equal(result.tasks[0].team,'seat');
+  assert.equal(result.tasks[0].closed,true);
 });

@@ -68,3 +68,13 @@ discards unsaved fields, brand edits, filters, and results on sign-out or sessio
 expiry. Changes already saved remain in that shop: if a request was pending
 when you left, sign in to that same shop and check whether the save completed
 before retrying. An older response does not update the next shop's page.
+
+Closing a chat is separate from resolving its trial inquiry. Check **Inquiry
+view → Closed chat, inquiry pending** in the current queue, even if the dates
+above exclude when the visitor submitted it. The assigned agent can review an
+earlier reply and mark follow-up, transfer the inquiry to an authorized backup,
+or archive it with a reason. No one sends a new reply in a closed chat. Leaving
+the chat closed neither shows a reply to the visitor nor contacts them outside
+this site. Archived inquiries have their own event in the dated detail and are
+not counted as follow-ups. Older records remain pending if no completed
+disposition was recorded; the page does not invent a handling time.

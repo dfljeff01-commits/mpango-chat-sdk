@@ -32,6 +32,10 @@
 <label>Usage application <select name="app"></select></label>
 <label>From date (UTC) <input name="from" type="date" required></label>
 <label>Through date (UTC) <input name="to" type="date" required></label>
+<label>Inquiry view <select id="trial-filter">
+<option value="all">All work and inquiries</option><option value="pending">Pending trial inquiries</option>
+<option value="closed">Closed chat, inquiry pending</option><option value="followed">Followed up</option>
+<option value="archived">Archived</option></select></label>
 <button type="submit">Refresh usage</button>
 </form>
 <p>Both dates are inclusive, in UTC. The work queue is current and is not limited by the dates above.</p>

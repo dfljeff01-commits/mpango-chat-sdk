@@ -17,6 +17,7 @@ function signedOut(message){
   const filter=by('usage-filter');
   const today=new Date().toISOString().slice(0,10);
   filter.elements.app.replaceChildren();
+  by('trial-filter').value='all';
   filter.elements.from.value=filter.elements.to.value=today;
   by('usage-data').replaceChildren();by('usage-status').textContent='';
   by('usage').hidden=true;by('usage-open').setAttribute('aria-expanded','false');
@@ -139,30 +140,38 @@ async function showUsage(){
     }
     output.append(totals,el('h3','Current work queue'));
     output.append(el('p','Waiting for an agent now: '+data.current.waiting),
-      el('p','Open trial inquiries not marked followed up: '+data.current.trialToFollow));
+      el('p','Open trial inquiries not marked followed up: '+data.current.trialToFollow),
+      el('p','Closed chat inquiries still pending: '+data.closedPending),
+      el('p','Archived in selected dates: '+data.archivedInRange+' (separate from follow-up or reply).'));
     const queue=el('ul');queue.setAttribute('aria-label','Active conversations');
-    for(const c of data.tasks){
+    const view=by('trial-filter').value, reasons={no_reply_channel:'Closed chat; no reply channel',duplicate:'Duplicate inquiry',no_action:'No further local action needed'};
+    const visible=c=>view==='all'||(view==='pending'&&c.pending)||
+      (view==='closed'&&c.closed&&c.pending)||(view==='followed'&&c.followedUp)||(view==='archived'&&c.archived);
+    for(const c of data.tasks.filter(visible)){
       const row=el('li',c.app+' · '+c.id+' · '+
-        (c.waiting?'Waiting for an agent':'Accepted by an agent')+' · '+c.unread+' unread visitor messages'+
-        (c.trial?' · Trial submitted · '+(c.followedUp?'Marked followed up':'Not marked followed up'):'')+
+        (c.waiting?'Waiting for an agent':c.accepted?'Accepted by an agent':'No assigned agent')+' · '+c.unread+' unread visitor messages'+
+        (c.closed?' · Chat ended':'')+
+        (c.trial?' · Trial submitted · '+(c.archived?'Archived: '+reasons[c.archived.reason]+' by '+c.archived.agentId:
+          c.followedUp?'Marked followed up':'Not marked followed up')+' · Last handled (UTC): '+(c.handledAt??'Not recorded'):'')+
         (c.replied?' · Replied in chat · '+(c.displayed?'Latest reply shown in chat':'Latest reply not yet shown'):' · No agent reply yet')+
         ' · '+(c.enabled?'Agent: '+c.team:'Application disabled; enable it before responding')+' · ');
-      if(c.enabled){
+      if(c.enabled&&(!c.closed||c.pending)){
         const link=el('a','Open in agent inbox');link.href='/inbox?conversation='+encodeURIComponent(c.id);row.append(link);
         row.append(' (authorized agent sign-in required)');
       }
       queue.append(row);
     }
-    output.append(data.tasks.length?queue:el('p','No active conversations for this selection.'));
+    output.append(queue.children.length?queue:el('p','No active conversations for this selection.'));
     const history=el('details'), heading=el('summary','Event details for selected dates ('+data.events.length+')');
     const list=el('ul');list.setAttribute('aria-label','Usage events');
-    for(const event of data.events)list.append(el('li',event.at+' · '+event.app+' · '+event.conversation+' · '+metrics[event.type][0]));
+    for(const event of data.events)list.append(el('li',event.at+' · '+event.app+' · '+event.conversation+' · '+(event.type==='archives'?'Inquiry archived':metrics[event.type][0])));
     history.append(heading,data.events.length?list:el('p','No recorded activity on these dates.'));
     output.append(history);
   }catch(err){
     if(run===usageRun&&owns(owner))status.textContent=err.message;
   }
 }
+by('trial-filter').onchange=()=>{if(scope.token&&!by('usage').hidden)void showUsage();};
 usageFilter.onsubmit=e=>{e.preventDefault();void showUsage();};
 by('usage-open').onclick=()=>{
   const panel=by('usage');

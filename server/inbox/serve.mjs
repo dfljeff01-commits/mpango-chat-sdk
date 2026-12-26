@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
-import { hasActivity } from './usage.mjs';
+import { hasActivity, trialPending } from './usage.mjs';
 import { setup, publicBrand } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
@@ -243,11 +243,11 @@ async function dispatch(req,res,path,data,assistantOptions) {
       .filter(c=>authorized(account,c)&&hasActivity(c)).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
-        ...(c.trial?{hasTrial:true}:{}),
+        ...(c.trial?{hasTrial:true,trialPending:trialPending(c)}:{}),
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   const chat=lookup(state.conversations,id);
@@ -270,10 +270,11 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if(method==='POST'&&action!=='seen'&&!appActive(chat))return apiError(res,410,'Application unavailable');
   if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
   if (method==='POST' && action==='take' && account) {
-    if (chat.closed) return apiError(res,409,'Conversation ended');
+    if (chat.closed&&!trialPending(chat)) return apiError(res,409,'Conversation ended');
     if (chat.assignedTo!==account.id) mutate(next=>{
       const current=next.conversations[id];
       current.assignedTo=account.id;
+      if(trialPending(current))current.trial.lastAction={at:new Date().toISOString(),agentId:account.id};
       current.takeoverReason??=current.humanRequested?'visitor_request':'agent_takeover';
     });
     releaseVisitorLane(id);
@@ -282,7 +283,10 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat),
-    ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp)}}:{}),
+    ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp),
+      pending:trialPending(chat),archived:chat.trial.archived??null,owner:chat.assignedTo,
+      canFollow:!chat.closed||chat.messages.some(m=>m.role==='agent'),
+      handledAt:chat.trial.archived?.at??chat.trial.followedUp?.at??chat.trial.lastAction?.at??null}}:{}),
       takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
   if(action==='trial'){
@@ -313,10 +317,21 @@ async function dispatch(req,res,path,data,assistantOptions) {
     if(!account)return apiError(res,403,'Agent action required');
     if(!chat.trial)return apiError(res,404,'No trial inquiry in this conversation');
     if(!chat.trial.followedUp){
-      if(chat.closed)return apiError(res,409,'Conversation ended');
+      if(chat.trial.archived)return apiError(res,409,'Trial inquiry archived');
+      if(chat.closed&&!chat.messages.some(m=>m.role==='agent'))return apiError(res,409,'No prior reply; archive with a reason instead');
       mutate(next=>{next.conversations[id].trial.followedUp={at:new Date().toISOString(),agentId:account.id};});
     }
     return json(res,200,{followedUp:true});
+  }
+  if(action==='trial-archive'){
+    if(!account)return apiError(res,403,'Agent action required');
+    if(!chat.trial)return apiError(res,404,'No trial inquiry in this conversation');
+    if(chat.trial.archived)return json(res,200,{archived:chat.trial.archived});
+    if(!trialPending(chat)||!chat.closed)return apiError(res,409,'Archive a pending inquiry only after the chat ends');
+    if(!['no_reply_channel','duplicate','no_action'].includes(data?.reason))return apiError(res,400,'Select an archive reason');
+    const archived={reason:data.reason,at:new Date().toISOString(),agentId:account.id};
+    mutate(next=>{next.conversations[id].trial.archived=archived;});
+    return json(res,200,{archived});
   }
   if (action==='human') {
     if(account)return apiError(res,403,'Visitor action required');
@@ -341,7 +356,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     return json(res,200,result);
   }
   if (action==='transfer'||action==='close') {
-    if (chat.closed) return apiError(res,409,'Conversation ended');
+    if (chat.closed&&!(action==='transfer'&&trialPending(chat))) return apiError(res,409,'Conversation ended');
   }
   if (action==='transfer'||action==='close') {
     if (!account) return apiError(res,403,'Agent action required');
@@ -350,10 +365,15 @@ async function dispatch(req,res,path,data,assistantOptions) {
       if (!recipient) return apiError(res,403,'Recipient is not authorized for this app');
       mutate(next=>{
         const active=next.conversations[id];
+        if(trialPending(active))active.trial.lastAction={at:new Date().toISOString(),agentId:account.id};
         active.assignedTo=recipient.id;
         active.transfers=(active.transfers??0)+1;
       });
-    } else mutate(next=>{next.conversations[id].closed=true;});
+    } else mutate(next=>{
+      const current=next.conversations[id];
+      current.closed=true;
+      if(trialPending(current))current.trial.lastAction={at:new Date().toISOString(),agentId:account.id};
+    });
     return json(res,200,{ok:true});
   }
   const role=account?'agent':'visitor';
@@ -408,6 +428,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
           current.startedAt??=now;
           if(manual)current.queuedAt??=now;
         }
+        if(account&&trialPending(current))current.trial.lastAction={at:new Date().toISOString(),agentId:account.id};
         current.messages.push(message);
       });
       if(early)json(res,201,{message:presentMessage(message)});

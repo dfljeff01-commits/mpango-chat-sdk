@@ -13,11 +13,19 @@
   <h2 id="current">No conversation selected</h2>
   <button id="accept" type="button" hidden>Accept conversation</button>
   <p id="takeover-reason" hidden></p>
-  <section id="trial-case" hidden><p id="trial-details"></p><p id="trial-followed" role="status" hidden></p><button id="trial-follow" type="button">Mark followed up</button></section>
+  <section id="trial-case" hidden><p id="trial-details"></p><p id="trial-owner"></p><p id="trial-next"></p>
+    <p id="trial-archived" hidden></p>
+    <form id="trial-archive-form" hidden>
+      <label><span id="archive-label">Archive reason</span> <select id="archive-reason" required>
+        <option value="">Choose a reason</option><option value="no_reply_channel">Closed chat; no reply channel</option>
+        <option value="duplicate">Duplicate inquiry</option><option value="no_action">No further local action needed</option>
+      </select></label><button id="archive-button">Archive inquiry</button>
+    </form><p id="trial-followed" role="status" hidden></p><button id="trial-follow" type="button">Mark followed up</button></section>
   <p id="thread-status" aria-live="polite"></p>
   <section id="actions" hidden>
     <label><span id="recipient-label">Transfer to</span> <select id="recipient" aria-labelledby="recipient-label"></select></label>
     <button id="transfer" type="button">Transfer conversation</button>
+    <p id="trial-close-warning" hidden></p>
     <button id="end" type="button">End conversation</button>
   </section>
   <ol id="messages" aria-label="Conversation messages"></ol>

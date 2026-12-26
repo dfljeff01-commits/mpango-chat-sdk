@@ -5,6 +5,22 @@ const sw={
   "Trial inquiry":"Ombi la jaribio", "Trial source":"Chanzo cha ombi", "Trial topic":"Mada ya jaribio",
   "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
   "Mark followed up":"Weka alama kuwa limefuatiliwa", "Followed up":"Limefuatiliwa",
+  "Take trial review":"Pokea ukaguzi wa ombi",
+  "Transfer inquiry":"Hamisha ombi",
+  "Archive reason":"Sababu ya kuhifadhi",
+  "Choose a reason":"Chagua sababu",
+  "Archive inquiry":"Hifadhi ombi",
+  "Closed chat; no reply channel":"Mazungumzo yamefungwa; hakuna njia ya kujibu",
+  "Duplicate inquiry":"Ombi limerudiwa",
+  "No further local action needed":"Hakuna hatua nyingine inayohitajika hapa",
+  "Archived inquiry":"Ombi limehifadhiwa",
+  "Owner":"Mhusika", "Last handled (UTC)":"Mara ya mwisho kushughulikiwa (UTC)",
+  "Not recorded":"Haijarekodiwa",
+  "Ending the conversation keeps this inquiry pending. It does not mark it followed up.":"Kufunga mazungumzo kunaacha ombi likisubiri. Hakuliweki kuwa limefuatiliwa.",
+  "Chat is closed. Review the prior reply, transfer this inquiry, or archive with a reason. No outside contact.":"Mazungumzo yamefungwa. Kagua jibu la awali, hamisha ombi au lihifadhi kwa sababu. Hakuna mawasiliano ya nje.",
+  "Chat is closed. Transfer this inquiry or archive with a reason. No outside contact.":"Mazungumzo yamefungwa. Hamisha ombi au lihifadhi kwa sababu. Hakuna mawasiliano ya nje.",
+  "Replies are only in this chat. No outside contact.":"Majibu ni hapa tu. Hakuna mawasiliano ya nje.",
+  "Archive not confirmed. Try again.":"Uhifadhi haujathibitishwa. Jaribu tena.",
   "Conversation not available under this sign-in.":"Mazungumzo hayapatikani kwa akaunti hii.",
   "Follow-up not confirmed. Try again.":"Ufuatiliaji haujathibitishwa. Jaribu tena.",
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
@@ -103,6 +119,7 @@ function signedOut(text) {
 const link=new URL(location.href);
 let requested=link.searchParams.get('conversation');
 if(!/^[a-f0-9-]{36}$/.test(requested??''))requested=null;
+const archiveReasons={no_reply_channel:'Closed chat; no reply channel',duplicate:'Duplicate inquiry',no_action:'No further local action needed'};
 const drafts=new Map();
 const retries=new Map();
 async function api(path,data) {
@@ -120,6 +137,7 @@ function select(id) {
   remember();
   accepted=false;
   el('draft').value=drafts.get(id)??'';
+  el('archive-reason').value='';
   el('messages').replaceChildren();
   el('actions').hidden=true;el('trial-case').hidden=true;threadStatus('');showReason('');
   el('reply').hidden=true;
@@ -172,7 +190,8 @@ async function refresh() {
       return;
     }
     if (!busy) accepted=active.assigned;
-    el('accept').hidden=accepted||active.claimed||active.closed;
+    el('accept').hidden=accepted||active.claimed||(active.closed&&!active.trialPending);
+    el('accept').textContent=tr(active.closed?'Take trial review':'Accept conversation');
     el('reply').hidden=!accepted||active.closed;
     el('actions').hidden=!accepted||active.closed;
     if (!active.assigned) {
@@ -186,17 +205,33 @@ async function refresh() {
       return;
     }
     const id=active.id;
-    const {messages,recipients,closed,transfers,takeoverReason,trial}=await api(thread(id));
+    const {messages,recipients,closed,transfers,takeoverReason,trial,appDisabled}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
     threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
     showReason(takeoverReason==='visitor_request'?'Human support requested.':takeoverReason==='agent_takeover'?'Agent took over.':'');
     el('trial-case').hidden=!trial;
+    el('actions').hidden=appDisabled||(closed&&!(trial?.pending&&recipients.length));
+    el('end').hidden=closed;
+    el('transfer').textContent=tr(closed?'Transfer inquiry':'Transfer conversation');
+    el('trial-close-warning').hidden=closed||!trial?.pending;
+    el('trial-close-warning').textContent=tr('Ending the conversation keeps this inquiry pending. It does not mark it followed up.');
     if(trial){
       const topic={overview:'Product overview',catalog:'Catalog',orders:'Orders'}[trial.topic];
       el('trial-details').textContent=tr('Trial source')+': '+trial.source+' · '+tr('Trial topic')+': '+tr(topic);
       el('trial-followed').hidden=!trial.followedUp;
       el('trial-followed').textContent=tr('Followed up');
-      el('trial-follow').hidden=closed||trial.followedUp;
+      el('trial-follow').hidden=appDisabled||!trial.pending||!trial.canFollow;
+      el('trial-owner').textContent=tr('Owner')+': '+trial.owner+' · '+tr('Last handled (UTC)')+': '+(trial.handledAt??tr('Not recorded'));
+      el('trial-next').textContent=tr(closed&&trial.pending?
+        (trial.canFollow?'Chat is closed. Review the prior reply, transfer this inquiry, or archive with a reason. No outside contact.':'Chat is closed. Transfer this inquiry or archive with a reason. No outside contact.'):
+        'Replies are only in this chat. No outside contact.');
+      const archived=el('trial-archived');
+      archived.hidden=!trial.archived;
+      if(trial.archived)archived.textContent=tr('Archived inquiry')+' · '+trial.archived.agentId+' · '+trial.archived.at+' · '+tr(archiveReasons[trial.archived.reason]);
+      el('trial-archive-form').hidden=appDisabled||!closed||!trial.pending;
+      el('archive-label').textContent=tr('Archive reason');
+      el('archive-button').textContent=tr('Archive inquiry');
+      for(const option of el('archive-reason').options)option.textContent=tr(archiveReasons[option.value]??'Choose a reason');
       el('trial-follow').textContent=tr('Mark followed up');
     }
     const picker=el('recipient');
@@ -348,4 +383,14 @@ el('trial-follow').addEventListener('click',async()=>{
   try{await api(thread(id,'follow-up'),{});}
   catch{if(selected===id)say('Follow-up not confirmed. Try again.');}
   finally{button.disabled=false;void refresh();}
+});
+
+el('trial-archive-form').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const id=selected,button=el('archive-button'),form=e.currentTarget;
+  if(!id||!accepted||busy||form.hidden)return;
+  busy=true;button.disabled=true;
+  try{await api(thread(id,'trial-archive'),{reason:el('archive-reason').value});}
+  catch{if(selected===id)say('Archive not confirmed. Try again.');}
+  finally{busy=false;button.disabled=false;await refresh();}
 });
