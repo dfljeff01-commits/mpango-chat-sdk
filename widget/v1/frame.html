@@ -34,6 +34,15 @@
   <button id="new" hidden type="button">Start a new conversation</button>
   <p id="reception" hidden aria-live="polite"></p>
   <button id="human-request" hidden type="button">Ask a human agent</button>
+  <button id="trial-open" hidden type="button">Ask about a trial</button>
+  <section id="trial-form" hidden aria-label="Trial inquiry">
+    <label><span id="trial-label">Trial topic</span> <select id="trial-topic"></select></label>
+    <button type="button" id="trial-review">Review request</button>
+    <p id="trial-review-text" hidden></p>
+    <button type="button" id="trial-confirm" hidden>Confirm request</button>
+    <button type="button" id="trial-cancel">Cancel request</button>
+  </section>
+  <p id="trial-status" role="status" hidden></p>
   <div id="compose" role="group" aria-label="Compose message">
     <label for="message" class="sr-only">Message</label>
     <textarea id="message" rows="1" maxlength="500" placeholder="Write a message…"></textarea>

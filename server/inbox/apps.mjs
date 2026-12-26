@@ -29,7 +29,7 @@ export function addConfiguredApps(file){
   const groups=new Map(fixtureSeats.map(a=>[a.id,a.org]));
   for(const a of doc.apps){
     if(!slug(a?.id)||known.has(a.id)||!slug(a.org)||typeof a.title!=='string'||!a.title.trim()||a.title.length>80||
-      !['en','sw'].includes(a.locale)||typeof a.enabled!=='boolean'||typeof a.assistant!=='boolean'||!slug(a.knowledgeScope)||
+      (a.trial!==undefined&&typeof a.trial!=='boolean')||!['en','sw'].includes(a.locale)||typeof a.enabled!=='boolean'||typeof a.assistant!=='boolean'||!slug(a.knowledgeScope)||
       !Array.isArray(a.parents)||a.parents.length<1||a.parents.length>8||
       !Array.isArray(a.team)||a.team.length<1||a.team.length>8||new Set(a.team).size!==a.team.length||
       !a.team.every(id=>slug(id)&&(!groups.has(id)||groups.get(id)===a.org)))
@@ -38,7 +38,7 @@ export function addConfiguredApps(file){
     if(new Set(parents).size!==parents.length)throw Error('Duplicate origin');
     known.add(a.id);
     const row={id:a.id,org:a.org,title:a.title,locale:a.locale,enabled:a.enabled,assistant:a.assistant,
-      knowledgeScope:a.knowledgeScope,parents,custom:true};
+      knowledgeScope:a.knowledgeScope,trial:a.trial===true,parents,custom:true};
     apps.set(a.id,row);
     for(const id of a.team){
       groups.set(id,a.org);

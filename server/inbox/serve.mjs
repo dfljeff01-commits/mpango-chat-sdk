@@ -102,7 +102,7 @@ return createServer(async (req,res) => {
         const parent=reg?.parents.includes(url.searchParams.get('parentOrigin'))?url.searchParams.get('parentOrigin'):null;
         res.setHeader('Content-Security-Policy',"frame-ancestors "+(parent??"'none'"));
         if(parent&&reg.custom){
-          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled}));
+          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled,trial:reg.trial}));
           content=content.replace('</head>','<meta name="mpango-app" content="'+info+'"></head>');
         }
       }
@@ -170,10 +170,11 @@ async function dispatch(req,res,path,data,assistantOptions) {
       .filter(c=>authorized(account,c)&&(c.messages.length||c.humanRequested)).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
+        ...(c.trial?{hasTrial:true}:{}),
         unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
@@ -194,8 +195,40 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat),
-    ...(account?{takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
+    ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp)}}:{}),
+      takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if(action==='trial'){
+    if(account)return apiError(res,403,'Visitor action required');
+    if(!apps.get(chat.app).trial)return apiError(res,404,'Trial inquiry unavailable');
+    if(data?.confirmed!==true||!['catalog','orders','overview'].includes(data.topic)||
+       typeof data.requestId!=='string'||!/^[a-f0-9-]{36}$/.test(data.requestId))
+      return apiError(res,400,'Review and confirm a trial topic');
+    if(chat.trial){
+      if(chat.trial.requestId!==data.requestId||chat.trial.topic!==data.topic)
+        return apiError(res,409,'A trial inquiry is already recorded for this conversation');
+      return json(res,200,{received:true,reception:reception(chat)});
+    }
+    if(chat.closed)return apiError(res,409,'Conversation ended');
+    mutate(next=>{
+      const current=next.conversations[id];
+      current.trial={requestId:data.requestId,topic:data.topic,source:chat.parent,
+        group:chat.app,receivedAt:new Date().toISOString()};
+      current.humanRequested=true;
+      current.takeoverReason??='visitor_request';
+    });
+    releaseVisitorLane(id);
+    return json(res,201,{received:true,reception:reception(lookup(state.conversations,id))});
+  }
+  if(action==='follow-up'){
+    if(!account)return apiError(res,403,'Agent action required');
+    if(!chat.trial)return apiError(res,404,'No trial inquiry in this conversation');
+    if(!chat.trial.followedUp){
+      if(chat.closed)return apiError(res,409,'Conversation ended');
+      mutate(next=>{next.conversations[id].trial.followedUp={at:new Date().toISOString(),agentId:account.id};});
+    }
+    return json(res,200,{followedUp:true});
+  }
   if (action==='human') {
     if(account)return apiError(res,403,'Visitor action required');
     if(chat.closed)return apiError(res,409,'Conversation ended');

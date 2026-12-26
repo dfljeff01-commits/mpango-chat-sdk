@@ -2,6 +2,10 @@ const el = id => document.getElementById(id);
 const sw={
   "MPANGO CHAT agent inbox":"Kikasha cha wahudumu cha MPANGO CHAT",
   "Local demo · Fake data only":"Onyesho la ndani · Data ya kubuni tu",
+  "Trial inquiry":"Ombi la jaribio", "Trial source":"Chanzo cha ombi", "Trial topic":"Mada ya jaribio",
+  "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
+  "Mark followed up":"Weka alama kuwa limefuatiliwa", "Followed up":"Limefuatiliwa",
+  "Follow-up not confirmed. Try again.":"Ufuatiliaji haujathibitishwa. Jaribu tena.",
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
   "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
   "Automated assistant: ":"Msaidizi otomatiki: ", "Source":"Chanzo", "Human support requested.":"Mgeni ameomba msaada wa mhudumu.",
@@ -84,6 +88,7 @@ function signedOut(text) {
   el('draft').readOnly=false;
   el('reply').querySelector('button').disabled=false;
   el('reply').hidden=true;
+  el('trial-case').hidden=true;
   el('accept').disabled=false;
   el('accept').hidden=true;
   el('current').textContent=tr('No conversation selected');
@@ -92,7 +97,7 @@ function signedOut(text) {
   el('identity').textContent='';
   el('workspace').hidden=true;
   el('login').hidden=false;
-  el('actions').hidden=true;threadStatus('');showReason('');say(text);
+  el('actions').hidden=true;el('trial-case').hidden=true;threadStatus('');showReason('');say(text);
 }
 const drafts=new Map();
 const retries=new Map();
@@ -112,7 +117,7 @@ function select(id) {
   accepted=false;
   el('draft').value=drafts.get(id)??'';
   el('messages').replaceChildren();
-  el('actions').hidden=true;threadStatus('');showReason('');
+  el('actions').hidden=true;el('trial-case').hidden=true;threadStatus('');showReason('');
   el('reply').hidden=true;
   el('accept').hidden=true;
   el('current').textContent=tr('Selected')+' '+id;
@@ -137,7 +142,7 @@ async function refresh() {
         entry.append(button);
         list.append(entry);
       }
-      entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):c.humanRequested?' · '+tr('Human support requested.'):'');
+      entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.hasTrial?' · '+tr('Trial inquiry'):'')+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):c.humanRequested?' · '+tr('Human support requested.'):'');
     }
     for (const e of [...list.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
     const active=conversations.find(c=>c.id===selected);
@@ -150,6 +155,7 @@ async function refresh() {
         el('messages').replaceChildren();
         el('current').textContent=tr('No conversation selected');
         el('reply').hidden=true;
+        el('trial-case').hidden=true;
         el('accept').hidden=true;
         remember();
       }
@@ -160,6 +166,7 @@ async function refresh() {
     el('reply').hidden=!accepted||active.closed;
     el('actions').hidden=!accepted||active.closed;
     if (!active.assigned) {
+      el('trial-case').hidden=true;
       el('messages').replaceChildren();
       if(active.claimed||active.closed){
         drafts.delete(active.id);retries.delete(active.id);el('draft').value='';
@@ -169,10 +176,19 @@ async function refresh() {
       return;
     }
     const id=active.id;
-    const {messages,recipients,closed,transfers,takeoverReason}=await api(thread(id));
+    const {messages,recipients,closed,transfers,takeoverReason,trial}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
     threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
     showReason(takeoverReason==='visitor_request'?'Human support requested.':takeoverReason==='agent_takeover'?'Agent took over.':'');
+    el('trial-case').hidden=!trial;
+    if(trial){
+      const topic={overview:'Product overview',catalog:'Catalog',orders:'Orders'}[trial.topic];
+      el('trial-details').textContent=tr('Trial source')+': '+trial.source+' · '+tr('Trial topic')+': '+tr(topic);
+      el('trial-followed').hidden=!trial.followedUp;
+      el('trial-followed').textContent=tr('Followed up');
+      el('trial-follow').hidden=closed||trial.followedUp;
+      el('trial-follow').textContent=tr('Mark followed up');
+    }
     const picker=el('recipient');
     if(JSON.stringify([...picker.options].slice(1).map(o=>o.value))!==JSON.stringify(recipients)||!picker.options.length){
       const prior=picker.value;
@@ -314,3 +330,12 @@ el('restore-exit').addEventListener('click',async()=>{
 });
 setInterval(()=>{if (!el('workspace').hidden) void refresh();},500);
 void restore();
+
+el('trial-follow').addEventListener('click',async()=>{
+  const button=el('trial-follow'),id=selected;
+  if(!id||!accepted||button.disabled||button.hidden)return;
+  button.disabled=true;
+  try{await api(thread(id,'follow-up'),{});}
+  catch{if(selected===id)say('Follow-up not confirmed. Try again.');}
+  finally{button.disabled=false;void refresh();}
+});

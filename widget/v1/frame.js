@@ -31,6 +31,16 @@
   const status = get("status");
   const humanRequest=get("human-request");
   const sw = {
+    "Ask about a trial":"Uliza kuhusu jaribio", "Trial topic":"Mada ya jaribio",
+    "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
+    "Review request":"Kagua ombi", "Confirm request":"Thibitisha ombi", "Cancel request":"Ghairi ombi",
+    "Retry request":"Jaribu kutuma ombi tena",
+    "Topic":"Mada", "Source page":"Ukurasa chanzo", "This page and conversation go to the local support team so they can respond. Do not enter real details.":"Ukurasa huu na mazungumzo haya yataenda kwa timu ya usaidizi ya ndani ili ijibu. Usiweke taarifa halisi.",
+    "Submitting trial inquiry…":"Ombi la jaribio linatumwa…",
+    "Trial inquiry not confirmed. Retry the same request.":"Ombi la jaribio halijathibitishwa. Jaribu kutuma ombi lilelile tena.",
+    "Trial inquiry received. Waiting for a human agent.":"Ombi la jaribio limepokelewa. Unasubiri mhudumu.",
+    "Trial inquiry received and accepted by an agent.":"Ombi la jaribio limepokelewa na mhudumu.",
+    "Trial inquiry received. Conversation ended.":"Ombi la jaribio limepokelewa. Mazungumzo yamefungwa.",
     "Language":"Lugha", "Chat with us":"Zungumza nasi", "Customer support":"Huduma kwa wateja",
     "Close chat":"Funga mazungumzo", "Conversation":"Mazungumzo", "Message":"Ujumbe",
     "Compose message":"Andika ujumbe", "Write a message…":"Andika ujumbe…", "Send":"Tuma",
@@ -62,6 +72,34 @@
     if(paused)say(pausedKey);
     else if(statusKey===pausedKey)say("");
     presentation();
+  }
+  const trialTopics={overview:"Product overview",catalog:"Catalog",orders:"Orders"};
+  let trialData, trialReceived=false, trialBusy=false, trialReview=false, trialOpen=false;
+  const trialEnabled=registration?.trial===true;
+  function presentTrial(){
+    if(!trialEnabled)return;
+    get("trial-open").textContent=translate("Ask about a trial");
+    get("trial-label").textContent=translate("Trial topic");
+    get("trial-review").textContent=translate("Review request");
+    get("trial-cancel").textContent=translate("Cancel request");
+    get("trial-confirm").textContent=translate(trialData?"Retry request":"Confirm request");
+    for(const option of get("trial-topic").options)option.textContent=translate(trialTopics[option.value]);
+    get("trial-open").hidden=paused||closed||trialOpen||trialReceived||Boolean(trialData);
+    get("trial-form").hidden=paused||closed||trialReceived||(!trialOpen&&!trialData);
+    get("trial-topic").disabled=Boolean(trialData)||trialReview;
+    get("trial-review").hidden=trialReview||Boolean(trialData);
+    get("trial-cancel").hidden=Boolean(trialData);
+    get("trial-confirm").hidden=!trialReview&&!trialData;
+    get("trial-confirm").disabled=trialBusy;
+    const preview=get("trial-review-text");
+    preview.hidden=!trialReview&&!trialData;
+    preview.textContent=translate("Topic")+": "+translate(trialTopics[trialData?.topic??get("trial-topic").value]??"Product overview")+". "+translate("Source page")+": "+origin+". "+
+      translate("This page and conversation go to the local support team so they can respond. Do not enter real details.");
+    const trail=get("trial-status");
+    const key=trialBusy?"Submitting trial inquiry…":trialReceived?
+      (closed?"Trial inquiry received. Conversation ended.":reception==="received"?"Trial inquiry received and accepted by an agent.":"Trial inquiry received. Waiting for a human agent."):
+      trialData?"Trial inquiry not confirmed. Retry the same request.":"";
+    trail.textContent=translate(key);trail.hidden=!key;
   }
   const translate=key=>lang==="sw"?(sw[key]??key):key;
   function say(key) {statusKey=key;status.textContent=translate(key);}
@@ -98,6 +136,7 @@
       const prefix=label.parentElement.querySelector('.source-prefix');
       if(prefix)prefix.textContent=translate("Source")+": ";
     }
+    presentTrial();
     say(paused?pausedKey:statusKey);
   }
   let pending;
@@ -105,7 +144,7 @@
   const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
   function remember() {
     try {
-      if (session || input.value || lang!=="en") sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value,lang}));
+      if (session || input.value || lang!=="en" || trialData) sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value,lang,trialData,trialReceived}));
       else sessionStorage.removeItem(sessionKey);
     } catch {}
   }
@@ -113,6 +152,7 @@
     session=undefined;
     retry=undefined;
     closed=false;transfers=0;reception="";
+    trialData=undefined;trialReceived=false;trialOpen=false;trialReview=false;
     input.value="";
     list.replaceChildren();
     rendered.clear();
@@ -126,6 +166,7 @@
       const saved=JSON.parse(sessionStorage.getItem(sessionKey));
       session=saved?.session;
       retry=saved?.retry;
+      if(trialEnabled){trialData=saved?.trialData;trialReceived=saved?.trialReceived===true;}
       if(saved?.lang) lang=saved.lang==="sw"?"sw":"en";
       input.value=saved?.draft??"";
     } catch {}
@@ -133,7 +174,7 @@
     const leave=get("leave");
     leave.hidden=false;
     leave.addEventListener("click",async()=>{
-      if (sending || leaving || requesting) return;
+      if (sending || leaving || requesting || trialBusy) return;
       leaving=true;
       leave.disabled=true;
       const result=session?api("logout",{}):Promise.resolve();
@@ -157,6 +198,27 @@
         void refreshHuman();
       }
     });
+    if(trialEnabled){
+      const topic=get("trial-topic");
+      for(const [value,label] of Object.entries(trialTopics))topic.add(new Option(translate(label),value));
+      get("trial-open").addEventListener("click",()=>{trialOpen=true;presentTrial();topic.focus();});
+      get("trial-review").addEventListener("click",()=>{trialReview=true;presentTrial();get("trial-confirm").focus();});
+      get("trial-cancel").addEventListener("click",()=>{trialReview=false;trialOpen=false;presentTrial();get("trial-open").focus();});
+      get("trial-confirm").addEventListener("click",async()=>{
+        if(paused||closed||trialBusy||trialReceived||(!trialReview&&!trialData))return;
+        trialData??={topic:topic.value,confirmed:true,requestId:crypto.randomUUID()};
+        trialBusy=true;
+        remember();presentTrial();
+        try{
+          await ensureSession();
+          const receipt=await api(thread("trial"),trialData);
+          trialReceived=receipt.received===true;
+          if(trialReceived&&reception!=="received")reception=receipt.reception;
+          if(trialReceived)say("");
+        }catch(err){if(err.status===410)availability(false);}
+        finally{trialBusy=false;remember();presentation();void refreshHuman();}
+      });
+    }
     get("locale").hidden=false;
     get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
     get("new").addEventListener("click",()=>{forget();say("");input.focus();});
