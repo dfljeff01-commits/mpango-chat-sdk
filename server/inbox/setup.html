@@ -20,10 +20,23 @@
 <label>App ID <input name="slug" placeholder="shop-help" maxlength="30" required></label>
 <label>Site origin <input name="origin" placeholder="http://127.0.0.1:4201" required></label>
 <label>Receiving group <select name="team" required></select></label>
+<label>Backup agent (optional) <select name="backup"></select></label>
+<label><input type="checkbox" name="trial"> Offer trial inquiries in chat</label>
 <label>Language <select name="locale"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
 <button>Create preview</button>
 </form>
 <p>Copy the snippet to your own host. Preview and disabled apps do not accept new chats. Enable after reviewing the origin and receiving group. If the widget does not load, compare the browser’s exact origin with the one shown below; keep your existing support form available.</p>
+<button type="button" id="usage-open" aria-expanded="false" aria-controls="usage">Usage and work queue</button>
+<section id="usage" aria-label="Usage and work queue" hidden>
+<form id="usage-filter">
+<label>Usage application <select name="app"></select></label>
+<label>From date (UTC) <input name="from" type="date" required></label>
+<label>Through date (UTC) <input name="to" type="date" required></label>
+<button type="submit">Refresh usage</button>
+</form>
+<p>Both dates are inclusive, in UTC. The work queue is current and is not limited by the dates above.</p>
+<p id="usage-status" aria-live="polite"></p><div id="usage-data"></div>
+</section>
 <section id="apps" aria-label="Your applications"></section>
 </section>
 <p id="notice" role="status"></p>

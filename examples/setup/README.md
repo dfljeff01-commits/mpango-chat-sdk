@@ -30,3 +30,35 @@ This is a local single-process rehearsal. There is one fixture administrator
 identity per shop; publication here is not deployment to a real customer site.
 The test covers long names/welcomes, both languages and widths, keyboard
 navigation, host form behavior during failure/retry, reload, and restore.
+
+## Read usage and act on a conversation
+
+Open **Usage and work queue**, choose an application (or all your applications),
+pick the inclusive **UTC** dates, then choose **Refresh usage**. The period
+counts a conversation’s first visitor action, its first entry into the human
+queue, the first confirmed trial inquiry, and the first agent follow-up mark.
+Opening chat, previewing a trial request, retrying a saved action, transferring
+or reopening an existing conversation does not create another event. After a
+conversation ends, a visitor starting an actual new conversation can create
+new events. **Event details** lists the type, timestamp, app and conversation
+reference behind each total. Older conversations without a recorded timestamp
+are not backdated.
+
+The work queue reflects **now**, independently of the dates above. An ended
+conversation leaves the active list without removing its historical events.
+Choose **Open in agent inbox** to select a conversation after signing in as an
+authorized agent. If a primary agent is already assigned, only the assigned
+agent can reply or transfer. For a transfer rehearsal, select a different
+authorized backup agent when creating an app. Administrator sign-in alone
+does not grant access to messages. Refresh usage after taking an action.
+
+A submitted trial inquiry is stored; acceptance is assignment to an agent.
+An unread count covers visitor messages not yet displayed in the agent inbox.
+A reply is saved in chat; **Latest reply shown in chat** requires a display
+acknowledgment from the visitor widget, not proof a person read it. A
+**Followed up** mark is the agent’s own action, not a delivery receipt or an
+external contact. To rehearse trial inquiries, choose **Offer trial inquiries
+in chat** when creating the application. Visitors get replies only in the
+same site’s chat with their existing session; do not collect contact details
+or assume a visitor who closed the page received anything. Nothing here is
+billing, notification delivery, or a usage limit.

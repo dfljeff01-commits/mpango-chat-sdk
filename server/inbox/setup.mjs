@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {apps,embed,loopback,mountManaged,setupOrganizations} from './apps.mjs';
+import {usageReport} from './usage.mjs';
 import {state,mutate} from './state.mjs';
 
 const sessions=new Map();
@@ -21,7 +22,7 @@ export function publicBrand(row){
   return {...b,ink:luminance>.179?'#000':'#fff'};
 }
 const appId=/^[a-z][a-z0-9_-]{2,29}$/;
-export async function setup(req,res,path,{json,body,apiError}){
+export async function setup(req,res,path,{json,body,apiError,query}){
   const method=req.method;
   if(!setupOrganizations.size)return apiError(res,503,'Ask the operator to prepare the local setup demo.');
   if(path==='/api/setup/login'&&method==='POST'){
@@ -41,23 +42,31 @@ export async function setup(req,res,path,{json,body,apiError}){
   if(path==='/api/setup/logout'&&method==='POST'){
     sessions.delete(token);return json(res,200,{ok:true});
   }
+  if(path==='/api/setup/usage'&&method==='GET'){
+    const data=usageReport(state,org,query);
+    if(data.missing)return apiError(res,404,'Choose an application from your shop.');
+    if(data.error)return apiError(res,400,data.error);
+    return json(res,200,data);
+  }
   if(path==='/api/setup/apps'&&method==='GET')
     return json(res,200,{org,teams,apps:state.managedApps.filter(a=>a.org===org).map(view)});
   if(path==='/api/setup/apps'&&method==='POST'){
-    const {title,slug,origin,team,locale}=await body(req);
+    const {title,slug,origin,team,locale,backup,trial}=await body(req);
     if(typeof title!=='string'||!title.trim()||title.trim().length>80)return apiError(res,400,'Enter an application name from 1 to 80 characters.');
     if(typeof slug!=='string'||!appId.test(slug))return apiError(res,400,'Use 3–30 lowercase letters, digits, hyphens or underscores for the app ID; start with a letter.');
     const id=org+'_'+slug;
     if(!teams.includes(team))return apiError(res,400,'Choose a receiving group from this shop’s list.');
+    if(backup&&(!teams.includes(backup)||backup===team))return apiError(res,400,'Choose a different backup agent from this shop.');
+    if(trial!==undefined&&trial!=='on')return apiError(res,400,'Choose whether to offer trial inquiries.');
     if(!['en','sw'].includes(locale))return apiError(res,400,'Choose English or Kiswahili.');
     try{loopback(origin);}catch{return apiError(res,400,'Use the exact site origin: http://127.0.0.1:PORT, without a path or trailing slash.');}
     if(apps.has(id))return apiError(res,409,'That app ID is already in use. Choose another ID.');
     if(state.managedApps.filter(a=>a.org===org).length>=20)return apiError(res,409,'This shop has reached the 20-app demo limit.');
-    const row={id,org,title:title.trim(),origin,team,locale,enabled:false};
+    const row={id,org,title:title.trim(),origin,team,locale,enabled:false,...(backup?{backup}:{}),...(trial==='on'?{trial:true}:{})};
     row.brandHistory=[{...history(row)[0],actor:org+' administrator',at:new Date().toISOString()}];
     mutate(next=>{
       next.managedApps.push(row);
-      next.accounts.find(a=>a.org===org&&a.id===team).apps.push(id);
+      for(const seat of [team,...(backup?[backup]:[])])next.accounts.find(a=>a.org===org&&a.id===seat).apps.push(id);
     });
     mountManaged(row);
     return json(res,201,view(row));

@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
+import { hasActivity } from './usage.mjs';
 import { setup, publicBrand } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
@@ -151,7 +152,7 @@ return createServer(async (req,res) => {
         (method === 'POST' && (req.headers.origin !== service || req.headers['content-type'] !== 'application/json'))) {
       return apiError(res,403,'Invalid request origin or content type');
     }
-    if(path.startsWith('/api/setup/'))return await setup(req,res,path,{json,body,apiError});
+    if(path.startsWith('/api/setup/'))return await setup(req,res,path,{json,body,apiError,query:url.searchParams});
     if(method==='GET'&&path==='/api/app-state'){
       const row=apps.get(url.searchParams.get('app')),parent=url.searchParams.get('parent');
       return json(res,200,{enabled:Boolean(row?.enabled&&row.parents.includes(parent))});
@@ -239,7 +240,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if (path==='/api/inbox' && method==='GET') {
     if (!account) return apiError(res,401,'Sign in to the inbox');
     return json(res,200,{conversations:Object.values(state.conversations)
-      .filter(c=>authorized(account,c)&&(c.messages.length||c.humanRequested)).map(c=>({
+      .filter(c=>authorized(account,c)&&hasActivity(c)).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
         ...(c.trial?{hasTrial:true}:{}),
@@ -300,6 +301,8 @@ async function dispatch(req,res,path,data,assistantOptions) {
       const current=next.conversations[id];
       current.trial={requestId:data.requestId,topic:data.topic,source:chat.parent,
         group:chat.app,receivedAt:new Date().toISOString()};
+      current.startedAt??=current.trial.receivedAt;
+      if(!current.assignedTo)current.queuedAt??=current.trial.receivedAt;
       current.humanRequested=true;
       current.takeoverReason??='visitor_request';
     });
@@ -320,6 +323,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
     if(chat.closed)return apiError(res,409,'Conversation ended');
     if(!chat.humanRequested&&!chat.assignedTo)mutate(next=>{
       const current=next.conversations[id];
+      const now=new Date().toISOString();
+      current.startedAt??=now;
+      current.queuedAt??=now;
       current.humanRequested=true;
       current.takeoverReason='visitor_request';
     });
@@ -394,7 +400,16 @@ async function dispatch(req,res,path,data,assistantOptions) {
       // do not take the visitor write lock, and can already see the question.
       const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false,
         ...(account?{agentId:account.id}:{})};
-      mutate(next=>{next.conversations[id].messages.push(message);});
+      const manual=!account&&!active.assignedTo&&reception(active)==='manual';
+      mutate(next=>{
+        const current=next.conversations[id];
+        if(!account){
+          const now=new Date().toISOString();
+          current.startedAt??=now;
+          if(manual)current.queuedAt??=now;
+        }
+        current.messages.push(message);
+      });
       if(early)json(res,201,{message:presentMessage(message)});
       if(!account&&reception(active)==='assistant'){
         const language=data.language==='sw'?'sw':'en';

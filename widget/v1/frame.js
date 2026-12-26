@@ -42,6 +42,7 @@
     "Review request":"Kagua ombi", "Confirm request":"Thibitisha ombi", "Cancel request":"Ghairi ombi",
     "Retry request":"Jaribu kutuma ombi tena",
     "Topic":"Mada", "Source page":"Ukurasa chanzo", "This page and conversation go to the local support team so they can respond. Do not enter real details.":"Ukurasa huu na mazungumzo haya yataenda kwa timu ya usaidizi ya ndani ili ijibu. Usiweke taarifa halisi.",
+    "Replies stay in this chat on this site. Keep this visitor session to check back. We cannot contact you outside this chat.":"Majibu yanabaki kwenye mazungumzo haya katika tovuti hii. Hifadhi kipindi hiki cha mgeni ili uangalie tena. Hatuwezi kuwasiliana nawe nje ya mazungumzo haya.",
     "Submitting trial inquiry…":"Ombi la jaribio linatumwa…",
     "Trial inquiry not confirmed. Retry the same request.":"Ombi la jaribio halijathibitishwa. Jaribu kutuma ombi lilelile tena.",
     "Trial inquiry received. Waiting for a human agent.":"Ombi la jaribio limepokelewa. Unasubiri mhudumu.",
@@ -106,6 +107,9 @@
     preview.hidden=!trialReview&&!trialData;
     preview.textContent=translate("Topic")+": "+translate(trialTopics[trialData?.topic??get("trial-topic").value]??"Product overview")+". "+translate("Source page")+": "+origin+". "+
       translate("This page and conversation go to the local support team so they can respond. Do not enter real details.");
+    const channel=get("trial-channel");
+    channel.textContent=translate("Replies stay in this chat on this site. Keep this visitor session to check back. We cannot contact you outside this chat.");
+    channel.hidden=!trialOpen&&!trialData&&!trialReceived;
     const trail=get("trial-status");
     const key=trialBusy?"Submitting trial inquiry…":trialReceived?
       (closed?"Trial inquiry received. Conversation ended.":reception==="received"?"Trial inquiry received and accepted by an agent.":"Trial inquiry received. Waiting for a human agent."):

@@ -5,6 +5,7 @@ const sw={
   "Trial inquiry":"Ombi la jaribio", "Trial source":"Chanzo cha ombi", "Trial topic":"Mada ya jaribio",
   "Product overview":"Muhtasari wa bidhaa", "Catalog":"Katalogi", "Orders":"Maagizo",
   "Mark followed up":"Weka alama kuwa limefuatiliwa", "Followed up":"Limefuatiliwa",
+  "Conversation not available under this sign-in.":"Mazungumzo hayapatikani kwa akaunti hii.",
   "Follow-up not confirmed. Try again.":"Ufuatiliaji haujathibitishwa. Jaribu tena.",
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
   "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
@@ -99,6 +100,9 @@ function signedOut(text) {
   el('login').hidden=false;
   el('actions').hidden=true;el('trial-case').hidden=true;threadStatus('');showReason('');say(text);
 }
+const link=new URL(location.href);
+let requested=link.searchParams.get('conversation');
+if(!/^[a-f0-9-]{36}$/.test(requested??''))requested=null;
 const drafts=new Map();
 const retries=new Map();
 async function api(path,data) {
@@ -145,6 +149,12 @@ async function refresh() {
       entry.firstChild.textContent=c.app+' · '+c.id+' · '+tr('Unread')+' '+c.unread+(c.hasTrial?' · '+tr('Trial inquiry'):'')+(c.closed?' · '+tr('Conversation ended.'):c.claimed&&!c.assigned?' · '+tr('Assigned to another agent'):c.humanRequested?' · '+tr('Human support requested.'):'');
     }
     for (const e of [...list.children]) if (!conversations.some(c=>'c-'+c.id===e.id)) e.remove();
+    if(requested){
+      const id=requested;requested=null;
+      link.searchParams.delete('conversation');history.replaceState(null,'',link);
+      if(conversations.some(c=>c.id===id))select(id);
+      else say('Conversation not available under this sign-in.');
+    }
     const active=conversations.find(c=>c.id===selected);
     if (!active) {
       if (selected) {

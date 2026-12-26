@@ -36,8 +36,8 @@ if(setupOrganizations.size){
   state.managedApps??=[];
   for(const app of state.managedApps){
     const seats=setupOrganizations.get(app.org);
-    if(!seats||!seats.includes(app.team)||apps.has(app.id))throw Error('Invalid saved setup application');
-    state.accounts.find(a=>a.id===app.team).apps.push(app.id);
+    if(!seats||!seats.includes(app.team)||(app.backup&&!seats.includes(app.backup))||apps.has(app.id))throw Error('Invalid saved setup application');
+    for(const seat of [app.team,...(app.backup?[app.backup]:[])])state.accounts.find(a=>a.id===seat&&a.org===app.org).apps.push(app.id);
     mountManaged(app);
   }
 }

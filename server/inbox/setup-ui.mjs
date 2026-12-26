@@ -2,7 +2,7 @@ const by=id=>document.getElementById(id);
 const notice=text=>{by('notice').textContent=text;};
 let token;
 function signedOut(){
-  token=undefined;by('workspace').hidden=true;by('login').hidden=false;by('apps').replaceChildren();
+  token=undefined;by('usage-data').replaceChildren();by('usage-status').textContent='';by('usage').hidden=true;by('usage-open').setAttribute('aria-expanded','false');by('workspace').hidden=true;by('login').hidden=false;by('apps').replaceChildren();
 }
 async function api(path,data){
   const headers=token?{Authorization:'Bearer '+token}:{};
@@ -93,12 +93,74 @@ function brandEditor(initial,heading){
   }
   render();return section;
 }
+const metrics={
+  newConversations:['New conversations','First visitor message or request; opening the widget alone does not count.'],
+  waitingEntries:['New entries into the human queue','First time waiting for a human on this conversation.'],
+  trialInquiries:['Confirmed trial inquiries','One visitor-confirmed inquiry per conversation; not the preview.'],
+  followUps:['Follow-ups marked','First agent follow-up mark; does not mean a reply was seen.']
+};
+const usageFilter=by('usage-filter');
+const today=new Date().toISOString().slice(0,10);
+usageFilter.elements.from.value=usageFilter.elements.to.value=today;
+let usageRun=0;
+async function showUsage(){
+  const run=++usageRun, owner=token, output=by('usage-data'), status=by('usage-status');
+  output.replaceChildren();status.textContent='Loading usage…';
+  try{
+    const data=await api('usage?'+new URLSearchParams(new FormData(usageFilter)));
+    if(run!==usageRun||owner!==token)return;
+    status.textContent=data.undated?'Some older conversations lack timestamps and may not appear in date totals.':'';
+    output.append(el('h3','Activity in selected UTC dates'));
+    const totals=el('dl');
+    for(const [key,[title,description]] of Object.entries(metrics)){
+      totals.append(el('dt',title),el('dd',String(data.counts[key])),el('dd',description));
+    }
+    output.append(totals,el('h3','Current work queue'));
+    output.append(el('p','Waiting for an agent now: '+data.current.waiting),
+      el('p','Open trial inquiries not marked followed up: '+data.current.trialToFollow));
+    const queue=el('ul');queue.setAttribute('aria-label','Active conversations');
+    for(const c of data.tasks){
+      const row=el('li',c.app+' · '+c.id+' · '+
+        (c.waiting?'Waiting for an agent':'Accepted by an agent')+' · '+c.unread+' unread visitor messages'+
+        (c.trial?' · Trial submitted · '+(c.followedUp?'Marked followed up':'Not marked followed up'):'')+
+        (c.replied?' · Replied in chat · '+(c.displayed?'Latest reply shown in chat':'Latest reply not yet shown'):' · No agent reply yet')+
+        ' · '+(c.enabled?'Agent: '+c.team:'Application disabled; enable it before responding')+' · ');
+      if(c.enabled){
+        const link=el('a','Open in agent inbox');link.href='/inbox?conversation='+encodeURIComponent(c.id);row.append(link);
+        row.append(' (authorized agent sign-in required)');
+      }
+      queue.append(row);
+    }
+    output.append(data.tasks.length?queue:el('p','No active conversations for this selection.'));
+    const history=el('details'), heading=el('summary','Event details for selected dates ('+data.events.length+')');
+    const list=el('ul');list.setAttribute('aria-label','Usage events');
+    for(const event of data.events)list.append(el('li',event.at+' · '+event.app+' · '+event.conversation+' · '+metrics[event.type][0]));
+    history.append(heading,data.events.length?list:el('p','No recorded activity on these dates.'));
+    output.append(history);
+  }catch(err){
+    if(run===usageRun&&owner===token)status.textContent=err.message;
+  }
+}
+usageFilter.onsubmit=e=>{e.preventDefault();void showUsage();};
+by('usage-open').onclick=()=>{
+  const panel=by('usage');
+  panel.hidden=!panel.hidden;
+  by('usage-open').setAttribute('aria-expanded',String(!panel.hidden));
+  if(token&&!panel.hidden)void showUsage();
+};
 async function refresh(){
   const {org,teams,apps}=await api('apps');
   by('shop').textContent='Shop: '+org;
   const select=by('create').elements.team, saved=select.value;
   select.replaceChildren(...teams.map(team=>new Option(team,team)));
   if(teams.includes(saved))select.value=saved;
+  const backup=by('create').elements.backup, oldBackup=backup.value;
+  backup.replaceChildren(new Option('No backup',''),...teams.map(team=>new Option(team,team)));
+  if(teams.includes(oldBackup))backup.value=oldBackup;
+  const usageApps=usageFilter.elements.app, oldApp=usageApps.value;
+  usageApps.replaceChildren(new Option('All my applications',''),...apps.map(row=>new Option(row.brandHistory.at(-1).values.title+' ('+row.id+')',row.id)));
+  if(apps.some(row=>row.id===oldApp))usageApps.value=oldApp;
+  if(!by('usage').hidden)void showUsage();
   by('apps').replaceChildren(...apps.map(row=>{
     const card=el('article'), heading=el('h3',row.title);card.append(heading,el('p',row.origin+' · '+row.team+' · '+row.locale),
       el('p',row.enabled?'Enabled':'Preview / disabled'));
