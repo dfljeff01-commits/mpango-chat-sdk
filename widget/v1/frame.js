@@ -11,7 +11,15 @@
     origin = parentUrl.origin;
     if (document.referrer && new URL(document.referrer).origin !== origin) return;
   } catch { return; }
-  if (window.parent === window || config.get("appId") !== "public_demo" ||
+  const app = config.get("appId");
+  let registration;
+  const meta=document.querySelector('meta[name="mpango-app"]');
+  if(meta){
+    try{registration=JSON.parse(decodeURIComponent(meta.content));}catch{return;}
+    if(registration?.id!==app)return;
+  }
+  const human = Boolean(registration) || app === "local_html" || app === "local_react" || app === "local_harbor" || app === "local_handoff";
+  if (window.parent === window || (!human && app !== "public_demo") ||
       !document.querySelector('link[rel="stylesheet"]')?.sheet) return;
 
   const get = (name) => document.getElementById(name);
@@ -21,20 +29,255 @@
   const sendButton = get("send");
   const list = get("transcript");
   const status = get("status");
+  const humanRequest=get("human-request");
+  const sw = {
+    "Language":"Lugha", "Chat with us":"Zungumza nasi", "Customer support":"Huduma kwa wateja",
+    "Close chat":"Funga mazungumzo", "Conversation":"Mazungumzo", "Message":"Ujumbe",
+    "Compose message":"Andika ujumbe", "Write a message…":"Andika ujumbe…", "Send":"Tuma",
+    "Chat is unavailable for this application.":"Mazungumzo hayapatikani kwa programu hii.",
+    "Loading local chat…":"Inapakia mazungumzo ya ndani…",
+    "Local human support · Use fictional data only":"Huduma ya moja kwa moja ya ndani · Tumia data ya kubuni tu",
+    "End visitor session":"Ondoka kwenye kipindi", "Start a new conversation":"Anzisha mazungumzo mapya",
+    "Conversation ended.":"Mazungumzo yamefungwa.", "Conversation transferred to another agent.":"Mazungumzo yamehamishiwa mhudumu mwingine.",
+    "Visitor session ended.":"Kipindi cha mgeni kimeisha.", "Visitor session ended. Start a new conversation.":"Kipindi kimeisha. Anzisha mazungumzo mapya.",
+    "Visitor session cleared here. Service could not confirm revocation.":"Kipindi kimeondolewa hapa. Huduma haikuweza kuthibitisha kuwa kimebatilishwa.",
+    "Sending to local service…":"Inatuma kwa huduma ya ndani…", "Accepted by local service.":"Huduma ya ndani imepokea ujumbe.",
+    "Message unconfirmed. Draft kept; not marked delivered.":"Ujumbe haujathibitishwa. Rasimu imehifadhiwa; haujawekwa alama ya kufikishwa.",
+    "Local service unavailable. No new delivery confirmed.":"Huduma ya ndani haipatikani. Hakuna ujumbe mpya uliothibitishwa kufikishwa.",
+    "AUTOMATED ASSISTANT":"MSAIDIZI OTOMATIKI", "Source":"Chanzo",
+    "Ask a human agent":"Omba msaada wa mhudumu",
+    "Waiting for a human agent.":"Unasubiri mhudumu.",
+    "A human agent has accepted this conversation.":"Mhudumu amepokea mazungumzo haya.",
+    "Human support requested.":"Ombi la msaada wa mhudumu limepokelewa.",
+    "Human support request not confirmed. Try again.":"Ombi la msaada halijathibitishwa. Jaribu tena.",
+    "HUMAN SUPPORT":"MHUDUMU", "YOU · DISPLAYED TO AGENT":"WEWE · UMEONYESHWA KWA MHUDUMU",
+    "YOU · ACCEPTED BY LOCAL SERVICE":"WEWE · UMEPOKELEWA NA HUDUMA YA NDANI"
+  };
+  let lang=(registration?.locale??config.get("locale"))==="sw"?"sw":"en", statusKey="", closed=false, transfers=0, reception="";
+  let paused=registration?.enabled===false,checkingApp=false;
+  const pausedKey="Chat is unavailable for this application.";
+  function availability(enabled){
+    if(paused===!enabled)return;
+    paused=!enabled;
+    if(paused)say(pausedKey);
+    else if(statusKey===pausedKey)say("");
+    presentation();
+  }
+  const translate=key=>lang==="sw"?(sw[key]??key):key;
+  function say(key) {statusKey=key;status.textContent=translate(key);}
+  function presentation() {
+    if (!human) return;
+    document.documentElement.lang=lang;
+    get("locale-label").textContent=translate("Language");
+    get("language").value=lang;
+    if (launch.lastChild?.nodeType===Node.TEXT_NODE) launch.lastChild.nodeValue=" "+translate("Chat with us");
+    get("title").textContent=registration?.title??translate("Customer support");
+    get("close").setAttribute("aria-label",translate("Close chat"));
+    list.setAttribute("aria-label",translate("Conversation"));
+    get("compose").setAttribute("aria-label",translate("Compose message"));
+    input.labels[0].textContent=translate("Message");
+    input.placeholder=translate("Write a message…");
+    if(sendButton.lastChild?.nodeType===Node.TEXT_NODE) sendButton.lastChild.nodeValue=" "+translate("Send");
+    document.querySelector(".disclaimer").textContent=translate("Local human support · Use fictional data only");
+    get("leave").textContent=translate("End visitor session");
+    get("new").textContent=translate("Start a new conversation");
+    get("new").hidden=paused||!closed;
+    get("compose").hidden=paused||closed;
+    get("lifecycle").hidden=!closed&&!transfers;
+    get("lifecycle").textContent=closed?translate("Conversation ended."):transfers?translate("Conversation transferred to another agent."):"";
+    humanRequest.textContent=translate("Ask a human agent");
+    humanRequest.hidden=paused||closed||reception==="waiting"||reception==="received";
+    const receptionLabel=get("reception");
+    const receptionText=reception==="waiting"?"Waiting for a human agent.":
+      reception==="received"?"A human agent has accepted this conversation.":"";
+    const localized=translate(receptionText);
+    if(receptionLabel.textContent!==localized)receptionLabel.textContent=localized;
+    receptionLabel.hidden=!localized;
+    for (const label of rendered.values()) {
+      label.textContent=translate(label.dataset.key);
+      const prefix=label.parentElement.querySelector('.source-prefix');
+      if(prefix)prefix.textContent=translate("Source")+": ";
+    }
+    say(paused?pausedKey:statusKey);
+  }
   let pending;
+  let session, opening, sending=false, reading=false, retry, leaving=false, requesting=false;
+  const sessionKey="mpango-local-visitor-v1:"+app+":"+origin;
+  function remember() {
+    try {
+      if (session || input.value || lang!=="en") sessionStorage.setItem(sessionKey,JSON.stringify({session,retry,draft:input.value,lang}));
+      else sessionStorage.removeItem(sessionKey);
+    } catch {}
+  }
+  function forget() {
+    session=undefined;
+    retry=undefined;
+    closed=false;transfers=0;reception="";
+    input.value="";
+    list.replaceChildren();
+    rendered.clear();
+    presentation();
+    remember();
+  }
+  const rendered = new Map();
+  if (human) {
+    list.replaceChildren();
+    try {
+      const saved=JSON.parse(sessionStorage.getItem(sessionKey));
+      session=saved?.session;
+      retry=saved?.retry;
+      if(saved?.lang) lang=saved.lang==="sw"?"sw":"en";
+      input.value=saved?.draft??"";
+    } catch {}
+    input.addEventListener("input",remember);
+    const leave=get("leave");
+    leave.hidden=false;
+    leave.addEventListener("click",async()=>{
+      if (sending || leaving || requesting) return;
+      leaving=true;
+      leave.disabled=true;
+      const result=session?api("logout",{}):Promise.resolve();
+      forget();
+      try {await result;say("Visitor session ended.");}
+      catch {say("Visitor session cleared here. Service could not confirm revocation.");}
+      finally {leave.disabled=false;leaving=false;}
+    });
+    humanRequest.addEventListener("click",async()=>{
+      if(requesting||leaving||closed||reception==="waiting"||reception==="received")return;
+      requesting=true;humanRequest.disabled=true;
+      try {
+        await ensureSession();
+        const result=await api(thread("human"),{});
+        reception=result.reception;presentation();say("Human support requested.");
+      } catch (err) {
+        if(err?.status===410)availability(false);
+        else say("Human support request not confirmed. Try again.");
+      } finally {
+        requesting=false;humanRequest.disabled=false;
+        void refreshHuman();
+      }
+    });
+    get("locale").hidden=false;
+    get("language").addEventListener("change",e=>{lang=e.target.value;remember();presentation();});
+    get("new").addEventListener("click",()=>{forget();say("");input.focus();});
+    presentation();
+  }
+  async function api(path, data) {
+    const headers = session ? {Authorization:"Bearer "+session.token} : {};
+    if (data) headers["Content-Type"]="application/json";
+    const response=await fetch("/api/"+path,{method:data?"POST":"GET",headers,
+      body:data&&JSON.stringify(data),signal:AbortSignal.timeout(2500)});
+    if (!response.ok) throw Object.assign(new Error("Request failed"),{status:response.status});
+    return response.json();
+  }
+  async function ensureSession(){
+    if(session)return;
+    if(!opening)opening=api("visitor",{app,parent:origin}).then(created=>{session=created;remember();})
+      .finally(()=>{opening=undefined;});
+    await opening;
+  }
+  const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
+  function renderMessage(m) {
+    const name = m.role==="assistant"?"AUTOMATED ASSISTANT":m.role==="agent"?"HUMAN SUPPORT":m.displayed?"YOU · DISPLAYED TO AGENT":"YOU · ACCEPTED BY LOCAL SERVICE";
+    let label = rendered.get(m.id);
+    if (!label) {
+      label = append(m.role==="visitor"?"visitor":"reply",m.text,name);
+      if(m.role==="assistant"){
+        label.parentElement.dataset.speaker="assistant";
+        label.parentElement.querySelector('p').lang=m.language;
+        if(m.source){
+          const citation=document.createElement("small"), prefix=document.createElement("span");
+          prefix.className="source-prefix";
+          prefix.textContent=translate("Source")+": ";
+          citation.append(prefix,document.createTextNode(m.source+" (v"+m.version+")"));
+          label.parentElement.append(citation);
+        }
+      }
+      rendered.set(m.id,label);
+    }
+    label.dataset.key=name;
+    if (label.textContent!==translate(name)) label.textContent=translate(name);
+  }
+  async function refreshHuman() {
+    if (leaving || dialog.hidden || document.hidden) return;
+    if(!session){
+      if(!registration||checkingApp)return;
+      checkingApp=true;
+      try{
+        const state=await api("app-state?"+new URLSearchParams({app,parent:origin}));
+        availability(state.enabled);
+      }catch{}finally{checkingApp=false;}
+      return;
+    }
+    if(reading)return;
+    const prior=session;
+    reading=true;
+    try {
+      const snapshot=await api(thread());
+      const {messages}=snapshot;
+      if (prior!==session || dialog.hidden || document.hidden) return;
+      availability(snapshot.appDisabled!==true);
+      if (closed!==snapshot.closed || transfers!==snapshot.transfers || reception!==snapshot.reception){
+        closed=snapshot.closed;transfers=snapshot.transfers;
+        // Do not replace an acknowledged human state with an older in-flight poll.
+        if(reception!=="closed" && !closed){
+          const progress={waiting:1,received:2};
+          if((progress[snapshot.reception]??0)>=(progress[reception]??0))reception=snapshot.reception;
+        }else if(closed)reception="closed";
+        presentation();
+      }
+      const seen=[];
+      for (const m of messages) {
+        renderMessage(m);
+        if ((m.role==="agent"||m.role==="assistant")&&!m.displayed) seen.push(m.id);
+      }
+      if (seen.length) await api(thread("seen"),{ids:seen});
+    } catch (err) {
+      if (session!==prior || sending) return;
+      if (err.status===401) {forget();say("Visitor session ended. Start a new conversation.");}
+      else say("Local service unavailable. No new delivery confirmed.");
+    } finally { reading=false; }
+  }
+  async function sendHuman() {
+    const text=input.value;
+    if (paused || sending || leaving || closed || !text.trim() || text.length>500) return;
+    sending=true;
+    input.readOnly=true;
+    sendButton.disabled=true;
+    say("Sending to local service…");
+    if (retry?.text!==text) retry={text,requestId:crypto.randomUUID(),language:lang};
+    try {
+      await ensureSession();
+      remember();
+      await api(thread("message"),{...retry,ackAfterSave:true});
+      input.value="";
+      retry=undefined;
+      remember();
+      say("Accepted by local service.");
+    } catch (err) {
+      if(err.status===410)availability(false);
+      else say("Message unconfirmed. Draft kept; not marked delivered.");
+    } finally {
+      sending=false;
+      input.readOnly=false;
+      sendButton.disabled=false;
+      await refreshHuman();
+    }
+  }
   let initialized = false;
   const post = (type) => window.parent.postMessage({ protocol, type }, origin);
-  function append(role, text) {
+  function append(role, text, name) {
     const item = document.createElement("li");
     item.className = role;
     const label = document.createElement("span");
     label.className = "label";
-    label.textContent = role === "reply" ? "SIMULATED REPLY" : "YOU · LOCAL ONLY";
+    label.textContent = name ?? (role === "reply" ? "SIMULATED REPLY" : "YOU · LOCAL ONLY");
     const message = document.createElement("p");
     message.textContent = text;
     item.append(label, message);
     list.append(item);
     list.scrollTop = list.scrollHeight;
+    return label;
   }
 
   function show(open) {
@@ -43,7 +286,10 @@
     dialog.hidden = !open;
     post(open ? "open" : "close");
     (open ? get("title") : launch).focus();
-    if (open) list.scrollTop = list.scrollHeight;
+    if (open) {
+      list.scrollTop = list.scrollHeight;
+      if (human) void refreshHuman();
+    }
   }
 
   function reply(text) {
@@ -86,6 +332,7 @@
   });
 
   function send() {
+    if (human) return sendHuman();
     if (!navigator.onLine) return offline();
     const text = input.value.trim();
     if (pending || !text || text.length > 500) {
@@ -109,8 +356,12 @@
   }
   sendButton.addEventListener("click", send);
 
-  window.addEventListener("offline", offline);
-  window.addEventListener("online", online);
+  if (human) {
+    setInterval(refreshHuman, 500);
+  } else {
+    window.addEventListener("offline", offline);
+    window.addEventListener("online", online);
+  }
   window.addEventListener("message", (event) => {
     if (event.source !== window.parent || event.origin !== origin) return;
     const data = event.data;
@@ -129,5 +380,5 @@
       post("pong");
     }
   });
-  if (!navigator.onLine) offline();
+  if (!human && !navigator.onLine) offline();
 })();

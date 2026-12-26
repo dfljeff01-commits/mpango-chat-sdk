@@ -1,0 +1,303 @@
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { pathToFileURL } from 'node:url';
+import { readFile } from 'node:fs/promises';
+import { apps,localService as service } from './apps.mjs';
+import { state, mutate } from './state.mjs';
+import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
+
+import { decideReply } from './assistant.mjs';
+
+const knowledgeFile=process.env.CHAT_KNOWLEDGE_FILE;
+const assistantEnabled=Boolean(knowledgeFile && process.env.CHAT_ASSISTANT==='1');
+// If provided, even an empty allowlist selects only its explicit app IDs.
+const assistantApps=process.env.CHAT_ASSISTANT_APPS===undefined?null:
+  new Set(process.env.CHAT_ASSISTANT_APPS.split(',').map(id=>id.trim()).filter(Boolean));
+function appActive(chat){
+  const row=apps.get(chat.app);
+  return Boolean(row?.enabled&&row.org===chat.org&&(!chat.parent||row.parents.includes(chat.parent)));
+}
+const assistantFor=chat=>assistantEnabled&&appActive(chat)&&apps.get(chat.app).assistant!==false&&
+  (!assistantApps||assistantApps.has(chat.app));
+const guestWrites=new Map();
+function orderedVisitorWrite(id,work) {
+  let lane=guestWrites.get(id);
+  if(!lane)guestWrites.set(id,lane={running:false,pending:[]});
+  return new Promise((resolve,reject)=>{
+    lane.pending.push(()=>work().then(resolve,reject));
+    if(lane.running)return;
+    lane.running=true;
+    (async()=>{
+      while(lane.pending.length)await lane.pending.shift()();
+      if(guestWrites.get(id)===lane)guestWrites.delete(id);
+    })();
+  });
+}
+function releaseVisitorLane(id){
+  // State is already human-owned. Previously queued writes now save in arrival
+  // order without waiting for the in-flight selector to finish.
+  const lane=guestWrites.get(id);
+  if(lane)for(const start of lane.pending.splice(0))void start();
+}
+const fallbackText={
+  en:'I don’t have a reliable answer. You can ask a human agent.',
+  sw:'Sina jibu la kuaminika. Unaweza kuomba msaada wa mhudumu.'
+};
+
+const lookup=(object,key)=>Object.hasOwn(object,key) ? object[key] : undefined;
+// Waiting is a request, not evidence of an online or assigned agent.
+function reception(chat){
+  if(chat.closed)return 'closed';
+  if(chat.assignedTo)return 'received';
+  if(chat.humanRequested)return 'waiting';
+  return assistantFor(chat)?'assistant':'manual';
+}
+const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
+const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
+const presentMessage=({agentId,...message},account)=>{
+  if(!account||message.role!=='agent')return message;
+  return {...message,author:agentId===account.id?'self':
+    state.accounts.some(a=>a.id===agentId)?'other':'unknown'};
+};
+const root = new URL('../../', import.meta.url);
+const files = new Map([
+  ['/inbox', ['server/inbox/index.html','text/html']],
+  ['/inbox.mjs', ['server/inbox/inbox.mjs','text/javascript']],
+  ...['widget.js','shell.css','frame.html','frame.js','frame.css'].map(file =>
+    ['/v1/'+file, ['widget/v1/'+file, file.endsWith('.css')?'text/css':file.endsWith('.js')?'text/javascript':'text/html']])
+]);
+
+function json(res, code, data) {
+  res.writeHead(code, {'Content-Type':'application/json; charset=utf-8'}).end(JSON.stringify(data));
+}
+async function body(req) {
+  let length=0;
+  const parts=[];
+  for await (const part of req) {
+    length += part.length;
+    if (length > 4096) throw new Error('Request too large');
+    parts.push(part);
+  }
+  return JSON.parse(Buffer.concat(parts).toString('utf8'));
+}
+const apiError = (res, code, error) => json(res,code,{error});
+
+export function startInbox({infer,assistantTimeoutMs}={}) {
+return createServer(async (req,res) => {
+  res.setHeader('Cache-Control','no-store');
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Referrer-Policy','no-referrer');
+  if (req.headers.host !== '127.0.0.1:4184') return apiError(res,403,'Invalid host');
+  try {
+    const url = new URL(req.url, service);
+    const path = url.pathname;
+    const method = req.method;
+    if (!path.startsWith('/api/')) {
+      const file = files.get(path);
+      if (method !== 'GET' || !file) return apiError(res,404,'Not found');
+      if (path === '/inbox') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      let content=await readFile(new URL(file[0],root),'utf8');
+      if (path === '/v1/frame.html') {
+        const app=url.searchParams.get('appId'), reg=apps.get(app);
+        const parent=reg?.parents.includes(url.searchParams.get('parentOrigin'))?url.searchParams.get('parentOrigin'):null;
+        res.setHeader('Content-Security-Policy',"frame-ancestors "+(parent??"'none'"));
+        if(parent&&reg.custom){
+          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled}));
+          content=content.replace('</head>','<meta name="mpango-app" content="'+info+'"></head>');
+        }
+      }
+      res.writeHead(200,{'Content-Type':file[1]+'; charset=utf-8'}).end(content);
+      return;
+    }
+    if ((req.headers.origin && req.headers.origin !== service) ||
+        (method === 'POST' && (req.headers.origin !== service || req.headers['content-type'] !== 'application/json'))) {
+      return apiError(res,403,'Invalid request origin or content type');
+    }
+    if(method==='GET'&&path==='/api/app-state'){
+      const row=apps.get(url.searchParams.get('app')),parent=url.searchParams.get('parent');
+      return json(res,200,{enabled:Boolean(row?.enabled&&row.parents.includes(parent))});
+    }
+    if (method === 'POST' && path === '/api/visitor') {
+      const {app, parent} = await body(req);
+      const registration=apps.get(app);
+      if (!registration || !registration.parents.includes(parent)) return apiError(res,400,'Unknown app');
+      if(!registration.enabled)return apiError(res,410,'Application unavailable');
+      const id=randomUUID(), token=randomUUID();
+      mutate(next=>{
+        next.conversations[id]={id,app,org:registration.org,parent,messages:[],assignedTo:null};
+        next.guests[token]=id;
+      });
+      return json(res,201,{id,token});
+    }
+    if (method === 'POST' && path === '/api/login') {
+      const {passcode}=await body(req);
+      const account=state.accounts.find(a=>a.code===passcode);
+      if (!account) return apiError(res,401,'Invalid demo code');
+      const token=randomUUID();
+      mutate(next=>{next.agents[token]=account.id;});
+      return json(res,200,{token,identity:account.id,org:account.org});
+    }
+    await dispatch(req,res,path,method==='POST'?await body(req):undefined,{infer,timeoutMs:assistantTimeoutMs});
+  } catch {
+    if (!res.headersSent) apiError(res,400,'Request could not be processed');
+    else res.end();
+  }
+}).listen(4184,'127.0.0.1',()=>{
+  console.log('Agent inbox: '+service+'/inbox\nSynthetic sign-in code: '+state.accounts[0].code);
+  for (const a of state.accounts.slice(1)) console.log(a.id+' code: '+a.code);
+});
+
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url)startInbox();
+
+async function dispatch(req,res,path,data,assistantOptions) {
+  const token=req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1];
+  const account=state.accounts.find(a=>a.id===lookup(state.agents,token));
+  const guestId=lookup(state.guests,token);
+  const method=req.method;
+  if (path==='/api/agent' && method==='GET') {
+    if (!account) return apiError(res,401,'Sign in to the inbox');
+    return json(res,200,{identity:account.id,org:account.org});
+  }
+  if (path==='/api/logout' && method==='POST') {
+    if (!account && !guestId) return apiError(res,401,'Not signed in');
+    mutate(next=>{delete next.agents[token];delete next.guests[token];});
+    return json(res,200,{ok:true});
+  }
+  if (path==='/api/inbox' && method==='GET') {
+    if (!account) return apiError(res,401,'Sign in to the inbox');
+    return json(res,200,{conversations:Object.values(state.conversations)
+      .filter(c=>authorized(account,c)&&(c.messages.length||c.humanRequested)).map(c=>({
+        id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
+        humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
+        unread:c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length
+      }))});
+  }
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human))?$/.exec(path);
+  if (!match) return apiError(res,404,'Not found');
+  const [,id,action]=match;
+  if (!account && guestId!==id) return apiError(res,401,'Not a conversation member');
+  const chat=lookup(state.conversations,id);
+  if (!chat || (account && !authorized(account,chat))) return apiError(res,403,'Not a conversation member');
+  if(method==='POST'&&action!=='seen'&&!appActive(chat))return apiError(res,410,'Application unavailable');
+  if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
+  if (method==='POST' && action==='take' && account) {
+    if (chat.closed) return apiError(res,409,'Conversation ended');
+    if (chat.assignedTo!==account.id) mutate(next=>{
+      const current=next.conversations[id];
+      current.assignedTo=account.id;
+      current.takeoverReason??=current.humanRequested?'visitor_request':'agent_takeover';
+    });
+    releaseVisitorLane(id);
+    return json(res,200,{ok:true});
+  }
+  if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
+  if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
+    humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat),
+    ...(account?{takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
+  if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if (action==='human') {
+    if(account)return apiError(res,403,'Visitor action required');
+    if(chat.closed)return apiError(res,409,'Conversation ended');
+    if(!chat.humanRequested&&!chat.assignedTo)mutate(next=>{
+      const current=next.conversations[id];
+      current.humanRequested=true;
+      current.takeoverReason='visitor_request';
+    });
+    releaseVisitorLane(id);
+    const active=lookup(state.conversations,id);
+    return json(res,200,{humanRequested:Boolean(active.humanRequested),reception:reception(active)});
+  }
+  if (action==='knowledge') {
+    if (account) return apiError(res,403,'Visitor action required');
+    if (chat.closed) return apiError(res,409,'Conversation ended');
+    const result=queryKnowledge(knowledgeFile,apps,chat,data);
+    if (result.status==='invalid') return apiError(res,400,'Invalid knowledge query');
+    return json(res,200,result);
+  }
+  if (action==='transfer'||action==='close') {
+    if (chat.closed) return apiError(res,409,'Conversation ended');
+  }
+  if (action==='transfer'||action==='close') {
+    if (!account) return apiError(res,403,'Agent action required');
+    if (action==='transfer') {
+      const recipient=state.accounts.find(a=>a.id===data?.recipient&&a.id!==account.id&&authorized(a,chat));
+      if (!recipient) return apiError(res,403,'Recipient is not authorized for this app');
+      mutate(next=>{
+        const active=next.conversations[id];
+        active.assignedTo=recipient.id;
+        active.transfers=(active.transfers??0)+1;
+      });
+    } else mutate(next=>{next.conversations[id].closed=true;});
+    return json(res,200,{ok:true});
+  }
+  const role=account?'agent':'visitor';
+  if (action==='seen') {
+    if (!Array.isArray(data?.ids)) return apiError(res,400,'Message IDs required');
+    const ids=new Set(data.ids);
+    const visibleToCaller=m=>account?m.role==='visitor':m.role==='agent'||m.role==='assistant';
+    if (chat.messages.some(m=>visibleToCaller(m)&&!m.displayed&&ids.has(m.id))) {
+      mutate(next=>{
+        for (const message of next.conversations[id].messages) {
+          if (visibleToCaller(message) && ids.has(message.id)) message.displayed=true;
+        }
+      });
+    }
+    return json(res,200,{ok:true});
+  }
+  if (action==='message') {
+    if (typeof data?.text!=='string'||!data.text.trim()||data.text.length>500 ||
+        typeof data.requestId!=='string'||!/^([0-9a-f-]{36})$/.test(data.requestId)) return apiError(res,400,'Invalid message');
+    const early=!account&&data.ackAfterSave===true;
+    // A retry of an already stored visitor question can acknowledge while
+    // the first request's assistant work is still queued or running.
+    if(early){
+      const saved=chat.messages.find(m=>m.role==='visitor'&&m.requestId===data.requestId);
+      if(saved)return saved.text===data.text?json(res,200,{message:presentMessage(saved)}):apiError(res,409,'Retry text changed');
+    }
+    const save=async()=>{
+      const active=lookup(state.conversations,id);
+      if(!active)return apiError(res,409,'Conversation ended');
+      if(!appActive(active))return apiError(res,410,'Application unavailable');
+      if(!account&&lookup(state.guests,token)!==id)return apiError(res,401,'Not a conversation member');
+      const prior=active.messages.find(m=>m.requestId===data.requestId&&m.role===role&&
+        (!account||m.agentId===account.id));
+      if(prior){
+        if(prior.text!==data.text)return apiError(res,409,'Retry text changed');
+        return json(res,200,{message:presentMessage(prior,account)});
+      }
+      if(active.closed)return apiError(res,409,'Conversation ended');
+      // Save the question before yielding to evidence selection. Agent actions
+      // do not take the visitor write lock, and can already see the question.
+      const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false,
+        ...(account?{agentId:account.id}:{})};
+      mutate(next=>{next.conversations[id].messages.push(message);});
+      if(early)json(res,201,{message:presentMessage(message)});
+      if(!account&&reception(active)==='assistant'){
+        const language=data.language==='sw'?'sw':'en';
+        const query={language,question:message.text};
+        let selected=await decideReply(assistantEvidence(knowledgeFile,apps,active,query),assistantOptions);
+        const current=lookup(state.conversations,id);
+        if(lookup(state.guests,token)===id&&current&&reception(current)==='assistant'){
+          // Reopen the catalog immediately before the synchronous commit.
+          // Compare the evidence for this same question, scope and language.
+          if(selected.kind==='answer'){
+            const fresh=assistantEvidence(knowledgeFile,apps,current,query);
+            const e=fresh[0];
+            if(fresh.length!==1||e.id!==selected.entryId||e.language!==language||
+               e.answer!==selected.text||e.source!==selected.source||e.version!==selected.version)
+              selected={kind:'fallback'};
+          }
+          const answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
+            text:selected.text??fallbackText[language],replyTo:message.id};
+          try {mutate(next=>{next.conversations[id].messages.push(answer);});}
+          catch {console.error('Automatic reply was not saved. The visitor question is already recorded.');}
+        }
+      }
+      // A later handoff or close cannot invalidate a persisted question.
+      if(!early)return json(res,201,{message:presentMessage(message,account)});
+    };
+    return !account&&reception(chat)==='assistant'?await orderedVisitorWrite(id,save):await save();
+  }
+  return apiError(res,404,'Not found');
+}

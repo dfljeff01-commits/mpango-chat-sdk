@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Fictional wholesale counter</title>
+<header><h1>Fictional wholesale counter</h1><nav><a href="#catalog">Catalog</a> <a href="#orders">Orders</a> <a href="/contact">Existing contact</a></nav></header>
+<main><h2 id="heading">catalog</h2><form><label>Shop name <input required></label>
+<button type="submit">Save</button> <output>0</output></form></main>
+<script>
+const render=()=>{document.querySelector('h2').textContent=location.hash.slice(1)||'catalog';};
+window.addEventListener('hashchange',render);render();
+document.querySelector('form').addEventListener('submit',e=>{
+  e.preventDefault();document.querySelector('output').value=String(Number(document.querySelector('output').value)+1);
+});
+</script>
+<!-- Insert the public snippet here. -->
+</html>

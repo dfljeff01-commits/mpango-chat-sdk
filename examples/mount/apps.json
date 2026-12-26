@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "apps": [
+    {"id":"bracken_counter","org":"bracken","title":"Bracken Wholesale Counter","locale":"en","enabled":true,"assistant":false,"knowledgeScope":"counter","parents":["http://127.0.0.1:4191"],"team":["bracken-counter"]},
+    {"id":"bracken_trade","org":"bracken","title":"Bracken Trade Desk","locale":"sw","enabled":true,"assistant":false,"knowledgeScope":"trade","parents":["http://127.0.0.1:4192"],"team":["bracken-trade"]},
+    {"id":"tilia_catalog","org":"tilia","title":"Tilia Supply Desk","locale":"en","enabled":true,"assistant":true,"knowledgeScope":"dispatch","parents":["http://127.0.0.1:4193"],"team":["tilia-ops"]}
+  ]
+}

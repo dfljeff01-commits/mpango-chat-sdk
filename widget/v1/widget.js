@@ -3,15 +3,19 @@
   const script = document.currentScript;
   if (!script || !script.src) return;
 
+  const managed = script.dataset.mpangoManaged === "true";
   const origin = new URL(script.src).origin;
   const current = window.MpangoChat;
   if (current !== undefined) {
-    if (current?.version === "1.1.0" && current?.source === origin) current.init();
+    if (!managed && current?.version === "1.1.0" && current?.source === origin) current.init();
     return;
   }
 
-  const id = script.dataset.appId;
-  if (id !== "public_demo" || !["http:", "https:"].includes(location.protocol) ||
+  const url = new URL(script.src);
+  const id = script.dataset.appId ?? url.searchParams.get("appId");
+  const human = id === "local_html" || id === "local_react" || id === "local_harbor" || id === "local_handoff" ||
+    (url.searchParams.get("mode")==="human"&&/^[a-z][a-z0-9_-]{0,47}$/.test(id??""));
+  if ((!human && id !== "public_demo") || !["http:", "https:"].includes(location.protocol) ||
       origin === location.origin || !/^https?:\/\//.test(origin) ||
       !Element.prototype.attachShadow) return;
 
@@ -20,6 +24,8 @@
   const src = new URL("/v1/frame.html", origin);
   src.searchParams.set("appId", id);
   src.searchParams.set("parentOrigin", location.origin);
+  const startsSw=human && (url.searchParams.get("locale")??script.dataset.locale)==="sw";
+  if(startsSw) src.searchParams.set("locale","sw");
 
   function element(name, className, label) {
     const node = document.createElement(name);
@@ -38,6 +44,7 @@
       if (instance !== owner) return;
       const { signal } = controller;
       const host = element("mpango-chat-host");
+      if (url.searchParams.get("dock") === "left") host.setAttribute("data-dock", "left");
       // Keep the container inert even if the shell stylesheet never loads.
       host.style.setProperty("display", "none", "important");
       const root = host.attachShadow({ mode: "open" });
@@ -45,16 +52,32 @@
       css.rel = "stylesheet";
       css.href = new URL("/v1/shell.css", origin).href;
 
-      const fallback = element("button", "retry", "Chat unavailable · Retry");
+      const fallback = element("button", "retry", startsSw?"Mazungumzo hayapatikani · Jaribu tena":"Chat unavailable · Retry");
       fallback.type = "button";
       fallback.hidden = true;
-      fallback.setAttribute("aria-label", "Chat unavailable. Retry chat");
+      fallback.setAttribute("aria-label", startsSw?"Mazungumzo hayapatikani. Jaribu tena.":"Chat unavailable. Retry chat");
+      if (human) fallback.classList.add("human-retry");
       const status = element("span", "sr-only");
+      const notice = element("span", "waiting");
+      notice.hidden = true;
+      notice.setAttribute("aria-hidden", "true");
       status.setAttribute("role", "status");
+      if(startsSw) host.lang="sw";
       root.append(css, fallback, status);
+      if (human) root.append(notice);
 
-      let frame, interval, cssTimer, lastSeen, pendingFocus = false, ready = false;
+      let frame, interval, cssTimer, waitingTimer, lastSeen, pendingFocus = false, ready = false;
+      function clearWaiting() {
+        window.clearTimeout(waitingTimer);
+        if (human) {
+          notice.hidden = true;
+          notice.textContent = "";
+          status.textContent = "";
+        }
+      }
+
       function clearFrame() {
+        clearWaiting();
         window.clearInterval(interval);
         frame?.remove();
         frame = undefined;
@@ -72,7 +95,7 @@
         const focused = root.activeElement === frame || root.activeElement === fallback || mayReturnFocus();
         clearFrame();
         fallback.hidden = false;
-        status.textContent = "Chat unavailable. The rest of the website is still available.";
+        status.textContent = startsSw?"Mazungumzo hayapatikani. Tovuti bado inafanya kazi.":"Chat unavailable. The rest of the website is still available.";
         if (focused) fallback.focus();
       }
 
@@ -85,6 +108,12 @@
         pendingFocus = restoreFocus;
         fallback.hidden = true;
         status.textContent = "";
+        if (human) waitingTimer = window.setTimeout(() => {
+          const label = startsSw ? "Inapakia mazungumzo ya ndani…" : "Loading local chat…";
+          notice.textContent = label;
+          notice.hidden = false;
+          status.textContent = label;
+        }, 320);
         frame = element("iframe", "frame");
         frame.title = "MPANGO CHAT support";
         frame.setAttribute("sandbox", "allow-scripts allow-same-origin");
@@ -120,6 +149,8 @@
           if (!ready && data.type === "ready") {
             frame.dataset.state = "closed";
             ready = true;
+            clearWaiting();
+            status.textContent = "";
             const restore = mayReturnFocus();
             pendingFocus = false;
             if (restore) {
@@ -173,5 +204,5 @@
   }
 
   window.MpangoChat = Object.freeze({ version: "1.1.0", source: origin, init, destroy });
-  init();
+  if (!managed) init();
 })();
