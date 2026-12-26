@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { readFile } from 'node:fs/promises';
 import { apps,localService as service } from './apps.mjs';
-import { setup } from './setup.mjs';
+import { setup, publicBrand } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge } from './knowledge.mjs';
 
@@ -63,6 +63,7 @@ const presentMessage=({agentId,...message},account)=>{
 const root = new URL('../../', import.meta.url);
 const files = new Map([
   ['/setup', ['server/inbox/setup.html','text/html']],
+  ['/setup.css', ['server/inbox/setup.css','text/css']],
   ['/setup.mjs', ['server/inbox/setup-ui.mjs','text/javascript']],
   ['/inbox', ['server/inbox/index.html','text/html']],
   ['/inbox.mjs', ['server/inbox/inbox.mjs','text/javascript']],
@@ -132,14 +133,14 @@ return createServer(async (req,res) => {
     if (!path.startsWith('/api/')) {
       const file = files.get(path);
       if (method !== 'GET' || !file) return apiError(res,404,'Not found');
-      if (path === '/inbox'||path==='/setup') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+      if (path === '/inbox'||path==='/setup') res.setHeader('Content-Security-Policy',"default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
       let content=await readFile(new URL(file[0],root),'utf8');
       if (path === '/v1/frame.html') {
         const app=url.searchParams.get('appId'), reg=apps.get(app);
         const parent=reg?.parents.includes(url.searchParams.get('parentOrigin'))?url.searchParams.get('parentOrigin'):null;
         res.setHeader('Content-Security-Policy',"frame-ancestors "+(parent??"'none'"));
         if(parent&&reg.custom){
-          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,locale:reg.locale,enabled:reg.enabled,trial:reg.trial,member:Boolean(reg.memberOrigin),scopedGuest:Boolean(reg.guestOrigin)}));
+          const info=encodeURIComponent(JSON.stringify({id:app,title:reg.title,brand:publicBrand(reg),locale:reg.locale,enabled:reg.enabled,trial:reg.trial,member:Boolean(reg.memberOrigin),scopedGuest:Boolean(reg.guestOrigin)}));
           content=content.replace('</head>','<meta name="mpango-app" content="'+info+'"></head>');
         }
       }

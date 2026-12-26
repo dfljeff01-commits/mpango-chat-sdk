@@ -202,6 +202,8 @@
         if (data.type === "ready" || data.type === "pong") {
           lastSeen = Date.now();
           if (!ready && data.type === "ready") {
+            if (human && (data.dock === "left" || data.dock === "right"))
+              host.setAttribute("data-dock", data.dock);
             frame.dataset.state = "closed";
             ready = true;
             clearWaiting();

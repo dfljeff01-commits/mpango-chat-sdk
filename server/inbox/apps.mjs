@@ -60,7 +60,7 @@ for(const [org,seats] of setupOrganizations)for(const id of seats){
   fixtureSeats.push({id,org,apps:[]});
 }
 export function mountManaged(row){
-  apps.set(row.id,{...row,custom:true,assistant:false,trial:false,knowledgeScope:row.id,parents:[row.origin]});
+  apps.set(row.id,{...row,managed:true,custom:true,assistant:false,trial:false,knowledgeScope:row.id,parents:[row.origin]});
 }
 
 export function embed(app){

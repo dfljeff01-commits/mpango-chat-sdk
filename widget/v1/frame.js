@@ -18,6 +18,12 @@
     try{registration=JSON.parse(decodeURIComponent(meta.content));}catch{return;}
     if(registration?.id!==app)return;
   }
+  const brand=registration?.brand;
+  if(brand){
+    document.documentElement.classList.add("managed-brand");
+    document.documentElement.style.setProperty("--mpango-brand",brand.color);
+    document.documentElement.style.setProperty("--mpango-brand-ink",brand.ink);
+  }
   const human = Boolean(registration) || app === "local_html" || app === "local_react" || app === "local_harbor" || app === "local_handoff";
   if (window.parent === window || (!human && app !== "public_demo") ||
       !document.querySelector('link[rel="stylesheet"]')?.sheet) return;
@@ -114,7 +120,9 @@
     get("locale-label").textContent=translate("Language");
     get("language").value=lang;
     if (launch.lastChild?.nodeType===Node.TEXT_NODE) launch.lastChild.nodeValue=" "+translate("Chat with us");
-    get("title").textContent=registration?.title??translate("Customer support");
+    get("title").textContent=brand?.title??registration?.title??translate("Customer support");
+    const welcome=get("brand-welcome");
+    if(brand){welcome.textContent=brand[lang];welcome.hidden=false;}
     get("close").setAttribute("aria-label",translate("Close chat"));
     list.setAttribute("aria-label",translate("Conversation"));
     get("compose").setAttribute("aria-label",translate("Compose message"));
@@ -366,7 +374,7 @@
     }
   }
   let initialized = false, verifyingMember=false;
-  const post = (type) => window.parent.postMessage({ protocol, type }, origin);
+  const post = (type) => window.parent.postMessage({ protocol, type, ...(type==="ready"&&brand?{dock:brand.dock}:{}) }, origin);
   function append(role, text, name) {
     const item = document.createElement("li");
     item.className = role;

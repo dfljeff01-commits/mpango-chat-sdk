@@ -8,3 +8,25 @@ The operator privately distributes each role's own fictional code using `node ex
 2. For a fictional host, prepare empty text files outside the package. Install the existing locked React demo dependencies with `npm ci --prefix examples/react --ignore-scripts` if testing React. Run `node examples/setup/host.mjs HTML_PASTE_FILE REACT_PASTE_FILE SECOND_HTML_PASTE_FILE` with separate file paths for ports 4201, 4202 and 4203 respectively. Paste only the matching snippet into each host file and reload its page. In your own React application, import the provided hook in a mounted component before calling the generated snippet. Don't include both snippets on one page.
 3. Visitor opens chat and sends a synthetic question. The chosen seat signs in separately at http://127.0.0.1:4184/inbox, accepts, and replies. Review which group received it. No real company or external service participates.
 4. Disable from setup and check that the host's original form still saves. If origin does not match, check the port and remove any path or final slash; create a preview with the correct origin if you registered the wrong one. Re-enable and reload using the same snippet.
+
+## Preview, publish, or restore a brand
+
+1. In **Brand settings**, edit the application’s name, both welcome messages,
+   theme color, and left/right position. Switch **Preview width** (Phone or
+   Desktop) and **Preview in** without changing the host. The preview is
+   an illustration; it does not open a chat or send any messages.
+2. Choose **Save draft**. Visitors still see the last published version.
+   Choose **Publish saved draft** when ready. Reload the existing host page to
+   see the new name, welcome, theme, and dock. The HTML and React snippets stay
+   the same. Changing the brand does not enable a disabled application.
+3. **Version history** records the application, version, UTC time, fixture
+   administrator, and changed fields for each publication. **Restore version N**
+   publishes its settings as a new version; it does not remove any messages,
+   move conversations to another group, or discard a separate saved draft.
+   The local demo displays the last 50 published versions. For apps created
+   before brand history, the original settings have no recorded author or time.
+
+This is a local single-process rehearsal. There is one fixture administrator
+identity per shop; publication here is not deployment to a real customer site.
+The test covers long names/welcomes, both languages and widths, keyboard
+navigation, host form behavior during failure/retry, reload, and restore.
