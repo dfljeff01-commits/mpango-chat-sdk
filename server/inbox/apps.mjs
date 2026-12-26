@@ -60,15 +60,20 @@ for(const [org,seats] of setupOrganizations)for(const id of seats){
   fixtureSeats.push({id,org,apps:[]});
 }
 export function mountManaged(row){
-  apps.set(row.id,{...row,managed:true,custom:true,assistant:row.assistant===true,trial:row.trial===true,knowledgeScope:row.id,parents:[row.origin]});
+  const member=row.supportMode==='member';
+  apps.set(row.id,{...row,managed:true,custom:true,assistant:!member&&row.assistant===true,trial:!member&&row.trial===true,
+    ...(member?{memberOrigin:row.origin}:{}),knowledgeScope:row.id,parents:[row.origin]});
 }
 
 export function embed(app){
   const row=apps.get(app);
   if(!row?.custom)throw Error('Expected a configured application');
-  const query=new URLSearchParams({appId:app,mode:'human',locale:row.locale});
+  return publicEmbed(app,row.locale,row.memberOrigin?'host':row.guestOrigin?'guest':null);
+}
+
+export function publicEmbed(app,locale,mode){
+  const query=new URLSearchParams({appId:app,mode:'human',locale});
   const url=localService+'/v1/widget.js?'+query;
-  const mode=row.memberOrigin?'host':row.guestOrigin?'guest':null;
   const marker=mode?' data-mpango-session="/saas/'+(mode==='guest'?'guest-session':'chat-session')+'"':'';
   return {html:'<script async'+marker+' src="'+url.replaceAll('&','&amp;')+'"></script>',react:mode?url+'&session='+mode:url};
 }

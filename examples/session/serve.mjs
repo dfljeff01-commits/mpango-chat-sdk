@@ -1,7 +1,7 @@
 import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
-import {embed} from '../../server/inbox/apps.mjs';
+import {embed,publicEmbed} from '../../server/inbox/apps.mjs';
 
 const origin='http://127.0.0.1:4197';
 const base='/saas';
@@ -10,6 +10,25 @@ const personas=new Map([
   ['linden-river',{app:'linden_member',org:'linden',member:'river',label:'Linden / River'}],
   ['rowan-lee',{app:'rowan_member',org:'rowan',member:'lee',label:'Rowan / Lee'}]
 ]);
+// Optional local fixture for the managed-app walkthrough. These values are
+// operator-chosen public app IDs, not session credentials or browser claims.
+const managed=[process.env.SESSION_MANAGED_SHOP,process.env.SESSION_SECOND_SHOP].map(value=>{
+  if(!value)return null;
+  const [org,app,locale,...extra]=value.split(':');
+  if(extra.length||!/^[a-z][a-z0-9-]{2,14}$/.test(org)||!app?.startsWith(org+'_')||
+     !/^[a-z][a-z0-9_-]{0,47}$/.test(app)||!['en','sw'].includes(locale))
+    throw Error('Expected a local managed fixture as shop:app_id:en or shop:app_id:sw.');
+  return {org,app,locale};
+});
+if((managed[1]&&!managed[0])||(managed[0]&&managed[1]?.org===managed[0].org))
+  throw Error('Choose two different shops for the managed fixture.');
+if(managed[0]){
+  for(const [key,who] of personas){
+    const row=managed[key.startsWith('linden-')?0:1];
+    if(row)Object.assign(who,row);
+    else personas.delete(key);
+  }
+}
 const sessions=new Map(), tickets=new Map();
 const guests=new Map(), guestTickets=new Map();
 function deleteGuest(id){
@@ -126,7 +145,8 @@ createServer(async(req,res)=>{
     }
     if(req.method!=='GET'||!['/saas/','/saas/help','/saas/guest'].includes(pathname))return reply(404,'Not found');
     const guest=pathname==='/saas/guest';
-    const cfg=off?null:guest?embed('linden_guest'):session?embed(session.app):null;
+    const guestOn=Boolean(process.env.CHAT_APPS_FILE);
+    const cfg=off?null:guest?(guestOn?embed('linden_guest'):null):session?(managed[0]?publicEmbed(session.app,session.locale,'host'):embed(session.app)):null;
     const reactHelp=react&&!guest;
     const reactHtml=reactHelp?`<section id="support-root"${cfg?' data-script="'+cfg.react.replaceAll('&','&amp;')+'"':''}></section>
       <script src="/react.js"></script><script src="/react-dom.js"></script><script type="importmap">{"imports":{"react":"/react-bridge.mjs"}}</script><script type="module" src="/saas/support.mjs"></script>`:'';
@@ -134,7 +154,7 @@ createServer(async(req,res)=>{
     reply(200,`<!doctype html><html lang="en"><meta charset="utf-8"><title>Fictional SaaS</title>
       <h1>${guest?'Visitor support':pathname==='/saas/help'?'Account help':'Sample dashboard'}</h1>
       <p id="identity">${session?.label??'Signed out'}</p>
-      <nav><a href="/saas/${q}">Dashboard</a> <a href="/saas/help${q}">Account page</a> <a href="/saas/guest${q}">Anonymous support</a></nav>
+      <nav><a href="/saas/${q}">Dashboard</a> <a href="/saas/help${q}">Account page</a> ${guestOn?`<a href="/saas/guest${q}">Anonymous support</a>`:''}</nav>
       <form id="identity-form" method="post" action="/saas/identity${q}">
       ${[...personas].map(([id,who])=>'<button name="who" value="'+id+'">Sign in: '+who.label+'</button>').join('')}
       <button name="who" value="">Sign out</button></form>

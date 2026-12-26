@@ -75,18 +75,20 @@ export async function setup(req,res,path,{json,body,apiError,query}){
   if(path==='/api/setup/apps'&&method==='GET')
     return json(res,200,{org,teams,apps:state.managedApps.filter(a=>a.org===org).map(view)});
   if(path==='/api/setup/apps'&&method==='POST'){
-    const {title,slug,origin,team,locale,backup,trial}=await body(req);
+    const {title,slug,origin,team,locale,backup,trial,supportMode='anonymous'}=await body(req);
     if(typeof title!=='string'||!title.trim()||title.trim().length>80)return apiError(res,400,'Enter an application name from 1 to 80 characters.');
     if(typeof slug!=='string'||!appId.test(slug))return apiError(res,400,'Use 3–30 lowercase letters, digits, hyphens or underscores for the app ID; start with a letter.');
     const id=org+'_'+slug;
     if(!teams.includes(team))return apiError(res,400,'Choose a receiving group from this shop’s list.');
     if(backup&&(!teams.includes(backup)||backup===team))return apiError(res,400,'Choose a different backup agent from this shop.');
     if(trial!==undefined&&trial!=='on')return apiError(res,400,'Choose whether to offer trial inquiries.');
+    if(!['anonymous','member'].includes(supportMode)||supportMode==='member'&&trial)
+      return apiError(res,400,'Choose an anonymous website or manual signed-in help without trial inquiries.');
     if(!['en','sw'].includes(locale))return apiError(res,400,'Choose English or Kiswahili.');
     try{loopback(origin);}catch{return apiError(res,400,'Use the exact site origin: http://127.0.0.1:PORT, without a path or trailing slash.');}
     if(apps.has(id))return apiError(res,409,'That app ID is already in use. Choose another ID.');
     if(state.managedApps.filter(a=>a.org===org).length>=20)return apiError(res,409,'This shop has reached the 20-app demo limit.');
-    const row={id,org,title:title.trim(),origin,team,locale,enabled:false,...(backup?{backup}:{}),...(trial==='on'?{trial:true}:{})};
+    const row={id,org,title:title.trim(),origin,team,locale,enabled:false,...(supportMode==='member'?{supportMode}:{}),...(backup?{backup}:{}),...(trial==='on'?{trial:true}:{})};
     row.brandHistory=[{...history(row)[0],actor:org+' administrator',at:new Date().toISOString()}];
     mutate(next=>{
       next.managedApps.push(row);
@@ -99,6 +101,7 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     const {id,action,entryId,values,version,revision,enabled}=await body(req,12288);
     const own=state.managedApps.find(a=>a.org===org&&a.id===id);
     if(!own)return apiError(res,404,'Choose an application from your shop.');
+    if(own.supportMode==='member')return apiError(res,409,'Signed-in help is manual only.');
     if(revision!==(own.knowledgeRevision??0))return apiError(res,409,'Knowledge changed. Reload setup before editing again.');
     const entries=structuredClone(own.managedKnowledge??[]);
     const updated={...own,managedKnowledge:entries,knowledgeRevision:revision+1};

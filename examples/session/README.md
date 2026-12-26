@@ -22,3 +22,15 @@ This uses single-process volatile authority sessions, loopback HTTP, fictional u
 ## Anonymous entry on a host that supports changing identity
 
 Do not keep using an unscoped visitor embed on a shared account device. The demo configures a **separate** anonymous app with `guestOrigin` for that host; other anonymous-only hosts stay unchanged. The SDK gets an opaque short ticket from same-origin `/saas/guest-session` and CHAT validates it at the configured `/chat-guest-verify`. Its returned scope is anonymous, not a member ID or a login. A host identity change retires the prior guest context on the server and tears down the old frame; an expired member session also invalidates its former guest context. The new frame never restores the prior context's draft, retry or transcript. Reload in an unchanged context still restores the normal anonymous thread. Only this app and origin's old anonymous browser entries are retired, not host storage or other applications. Already saved messages remain in the old support history under its normal seat permissions; accepted old messages are not copied to a new visitor. A late result is never shown in the new context.
+
+### Connect this same synthetic host to a managed application
+
+Keep the existing CHAT service, with `CHAT_SETUP=1`, a private `CHAT_STATE_FILE` and, if using a newly onboarded shop, `CHAT_ONBOARD=1`. Set up a signed-in application in that shop at `http://127.0.0.1:4197`, choose a seat, and enable it. With a fictional shop `spruce` and app `spruce_help`, run from the package root:
+
+```sh
+SESSION_MANAGED_SHOP=spruce:spruce_help:en node examples/session/serve.mjs
+```
+
+On PowerShell: `$env:SESSION_MANAGED_SHOP='spruce:spruce_help:en'; node examples/session/serve.mjs`. The names “Linden / Lee” and “Linden / River” are the demo's two pretend accounts; the host maps them to the configured shop without consulting a browser-supplied member or app ID. Optionally set `SESSION_SECOND_SHOP=willow:willow_help:en` for the second shop's “Rowan / Lee” account. No server credential is needed in either snippet; the demo emits the same public HTML/React settings as Setup. The optional anonymous demo at `/saas/guest` still uses the frozen fixture, so supply the original `CHAT_APPS_FILE` to both processes if you want to run that additional lane. Without the managed variables, the existing V2.5 demo is unchanged.
+
+For a server-rendered host, tear down the previous embed before processing sign-out or a switch and render the snippet only for the confirmed account. For in-place account changes, notify `mpango:identity-changing` before switching and `mpango:identity-changed` only after the host session is established; a React host may instead unmount and remount the hook. An unavailable identity service leaves account help unavailable, not anonymous. The existing host help remains the fallback. This is a loopback-only teaching example, not production authentication.

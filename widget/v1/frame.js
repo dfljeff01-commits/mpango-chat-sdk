@@ -347,7 +347,8 @@
       if (seen.length) await api(thread("seen"),{ids:seen});
     } catch (err) {
       if (session!==prior || sending) return;
-      if (err.status===401) {forget();say("Visitor session ended. Start a new conversation.");}
+      if (err.status===410) availability(false);
+      else if (err.status===401) {forget();say("Visitor session ended. Start a new conversation.");}
       else say("Local service unavailable. No new delivery confirmed.");
     } finally { reading=false; }
   }

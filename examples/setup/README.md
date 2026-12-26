@@ -126,3 +126,9 @@ not as waiting or unread in the human queue; explicit human request, direct
 takeover or confirmed trial routes it to that queue once. If the assistant
 is disabled, the next new question can go to human reception. No stale
 automatic answer should arrive after publication changes, disabling or takeover.
+
+### Add signed-in account help to an existing local SaaS
+
+1. In Setup choose **Signed-in account help (manual only)** instead of **Anonymous website**. Enter the exact local SaaS origin (demo: `http://127.0.0.1:4197`) and your shop's receiving group. Create a preview. Signed-in help uses its own app ID and inbox work; no automatic answers, trial prompts, or merging with anonymous history. To offer both, create separate apps, and do not reuse an unscoped anonymous widget during account switching on a shared device.
+2. **Host developer, not the shop administrator:** implement the server contract in [the SaaS example](../session/README.md) before enabling. The same-origin `GET /saas/chat-session` reads the host's current login and returns only a short-lived opaque ticket. The local CHAT service calls the registered site's `POST /chat-verify`; the host returns the server-owned app, organization, and member only if the session is still valid. Keep long-term credentials server-side. Browser input never selects the member. Notify the SDK before changing identity; an SPA must signal completion after the host has established the new session.
+3. Only after that, copy the HTML snippet or use the React snippet on the host's signed-in pages. Enable the app and test one synthetic member asking, the assigned seat replying, sign-out, account change, and returning to the same account. The host's own login, forms, and fallback support should work without CHAT. Disable in Setup and remove the snippet (or unmount the React integration) to roll back; this does not remove the host's login or erase support history.

@@ -390,7 +390,13 @@ startInbox({assistantTimeoutMs:6000,infer:async({candidates,signal})=>{
   await ask(p,f,'When do you open?');await verifyAnswer(f,revised[3],/v2/);
   await button(a,'Restore knowledge version 1').click();
   await status(a,'Earlier knowledge published as a new version.');
-  await ask(p,f,'When do you open?');await verifyAnswer(f,'Open at ten.',/v3/);
+  const oldHoursCount=await f.getByText('Open at ten.',{exact:true}).count();
+  await ask(p,f,'When do you open?');
+  // The saved question can be acknowledged before the new answer is rendered.
+  // Wait for a new matching message rather than asserting on the old v1 row.
+  await f.getByText('Open at ten.',{exact:true}).nth(oldHoursCount).waitFor();
+  assert.equal(await f.getByText('Open at ten.',{exact:true}).count(),oldHoursCount+1);
+  await verifyAnswer(f,'Open at ten.',/v3/);
   await ask(p,f,'A question with no published evidence?');
   await f.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).last().waitFor();
   const adminUsage=async()=>{

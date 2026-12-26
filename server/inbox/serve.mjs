@@ -100,6 +100,7 @@ const memberSlug=value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{0,47}$/.test(
 async function memberIdentity(req, row) {
   const ticket=req.headers.authorization?.match(/^HostSession ([a-f0-9-]{36})$/)?.[1];
   if(!ticket||!row?.memberOrigin)return {status:401};
+  if(row.managed&&!row.enabled)return {status:410};
   try {
     const response=await fetch(row.memberOrigin+'/chat-verify',{
       method:'POST', redirect:'error', headers:{Authorization:'HostSession '+ticket,
@@ -109,6 +110,8 @@ async function memberIdentity(req, row) {
     if(!response.ok)return {status:503};
     const identity=await response.json();
     if(identity?.app!==row.id||identity.org!==row.org||!memberSlug(identity.member))return {status:401};
+    // A response from an earlier managed configuration cannot finish the operation.
+    if(row.managed&&apps.get(row.id)!==row)return {status:503};
     return {member:identity.member};
   }catch{return {status:503};}
 }
@@ -129,7 +132,7 @@ async function guestIdentity(req,row){
   }catch{return {status:503};}
 }
 const guestError=(res,status)=>apiError(res,status,status===401?'Guest context ended':'Guest identity unavailable');
-const memberError=(res,status)=>apiError(res,status,status===401?'Sign in for member help':'Host identity unavailable');
+const memberError=(res,status)=>apiError(res,status,status===401?'Sign in for member help':status===410?'Application unavailable':'Host identity unavailable');
 
 export function startInbox({infer,assistantTimeoutMs}={}) {
 return createServer(async (req,res) => {
@@ -419,6 +422,10 @@ async function dispatch(req,res,path,data,assistantOptions) {
       if(!account&&chat.guestScope&&reception(chat)==='assistant'){
         const identity=await guestIdentity(req,apps.get(chat.app));
         if(identity.status||identity.scope!==chat.guestScope)return guestError(res,identity.status??401);
+      }
+      if(!account&&chat.member&&apps.get(chat.app)?.managed){
+        const row=apps.get(chat.app), identity=await memberIdentity(req,row);
+        if(identity.status||identity.member!==chat.member)return memberError(res,identity.status??401);
       }
       const active=lookup(state.conversations,id);
       if(!active)return apiError(res,409,'Conversation ended');

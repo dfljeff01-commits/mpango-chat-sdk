@@ -3,12 +3,22 @@ const notice=text=>{by('notice').textContent=text;};
 const session=()=>({controller:new AbortController(),token:undefined});
 let scope=session();
 const owns=owner=>owner===scope;
+const createForm=by('create');
+function showSupportMode(){
+  const member=createForm.elements.supportMode.value==='member';
+  by('member-note').hidden=!member;
+  createForm.elements.trial.disabled=member;
+  if(member)createForm.elements.trial.checked=false;
+}
+createForm.elements.supportMode.onchange=showSupportMode;
+
 function signedOut(message){
   const previous=scope;
   scope=session();
   previous.controller.abort();
   const form=by('create');
   form.reset();
+  showSupportMode();
   form.querySelector('button').disabled=false;
   form.elements.team.replaceChildren();
   form.elements.backup.replaceChildren();
@@ -315,7 +325,10 @@ async function refresh(owner){
       }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
     };
     card.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
-    card.append(routingEditor(owner,row,teams),knowledgeEditor(owner,row));
+    const member=row.supportMode==='member';
+    card.append(el('p',member?'Signed-in account help · Manual only · Host developer required':'Anonymous website'),
+      routingEditor(owner,row,teams));
+    if(!member)card.append(knowledgeEditor(owner,row));
     for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
       const wrapper=el('label',label), textarea=el('textarea');
       textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
@@ -362,7 +375,7 @@ by('create').onsubmit=async e=>{
   button.disabled=true;
   try{
     await api(owner,'apps',Object.fromEntries(new FormData(form)));await refresh(owner);
-    if(owns(owner)){form.reset();notice('Preview created. Review the details before enabling.');}
+    if(owns(owner)){form.reset();showSupportMode();notice('Preview created. Review the details before enabling.');}
   }catch(err){if(owns(owner))notice(err.message);}
   finally{if(owns(owner))button.disabled=false;}
 };

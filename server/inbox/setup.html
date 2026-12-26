@@ -21,6 +21,8 @@
 <label>Site origin <input name="origin" placeholder="http://127.0.0.1:4201" required></label>
 <label>Receiving group <select name="team" required></select></label>
 <label>Backup agent (optional) <select name="backup"></select></label>
+<label>Support type <select name="supportMode"><option value="anonymous">Anonymous website</option><option value="member">Signed-in account help (manual only)</option></select></label>
+<p id="member-note" hidden>Ask the host developer to implement the server-side account verification contract before enabling. The exact site origin also identifies that local server. Anonymous history stays separate. No credentials belong in the snippet.</p>
 <label><input type="checkbox" name="trial"> Offer trial inquiries in chat</label>
 <label>Language <select name="locale"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
 <button>Create preview</button>

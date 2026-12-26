@@ -11,7 +11,7 @@ for(const key of ['MPANGO_V25_PACKAGE','MPANGO_V2_PACKAGE','MPANGO_PRIOR_PACKAGE
   if(key!=='CHROMIUM_PATH')dirs.push(await realpath(env[key]));
 }
 if(new Set([await realpath(root),...dirs]).size!==4)throw Error('Use four distinct package directories.');
-for(const key of ['CHAT_ONBOARD','CHAT_SETUP','CHAT_ASSISTANT','CHAT_ASSISTANT_APPS','CHAT_KNOWLEDGE_FILE','CHAT_APPS_FILE','CHAT_STATE_FILE','SESSION_CHAT'])delete env[key];
+for(const key of ['CHAT_ONBOARD','CHAT_SETUP','CHAT_ASSISTANT','CHAT_ASSISTANT_APPS','CHAT_KNOWLEDGE_FILE','CHAT_APPS_FILE','CHAT_STATE_FILE','SESSION_CHAT','SESSION_MANAGED_SHOP','SESSION_SECOND_SHOP'])delete env[key];
 const files=[];
 for(const group of ['inbox','widget','delivery']){
   const dir='tests/'+group;
