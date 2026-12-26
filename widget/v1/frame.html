@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; base-uri 'none'; form-action 'none'">
 <title>MPANGO CHAT support</title>
 <link rel="stylesheet" href="./frame.css">
 <script defer src="./frame.js"></script>
@@ -29,12 +29,26 @@
     <li class="reply"><span class="label">SIMULATED REPLY</span><p>Hi! This is a demo. Ask me about orders, delivery, or how to get in touch.</p></li>
   </ol>
   <p id="status" role="status" aria-live="polite"></p>
+  <label id="locale" hidden><span id="locale-label">Language</span> <select id="language" aria-labelledby="locale-label"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
+  <p id="lifecycle" hidden aria-live="polite"></p>
+  <button id="new" hidden type="button">Start a new conversation</button>
+  <p id="reception" hidden aria-live="polite"></p>
+  <button id="human-request" hidden type="button">Ask a human agent</button>
+  <button id="trial-open" hidden type="button">Ask about a trial</button>
+  <section id="trial-form" hidden aria-label="Trial inquiry">
+    <label><span id="trial-label">Trial topic</span> <select id="trial-topic"></select></label>
+    <button type="button" id="trial-review">Review request</button>
+    <p id="trial-review-text" hidden></p>
+    <button type="button" id="trial-confirm" hidden>Confirm request</button>
+    <button type="button" id="trial-cancel">Cancel request</button>
+  </section>
+  <p id="trial-status" role="status" hidden></p>
   <div id="compose" role="group" aria-label="Compose message">
     <label for="message" class="sr-only">Message</label>
     <textarea id="message" rows="1" maxlength="500" placeholder="Write a message…"></textarea>
     <button id="send" type="button"><svg aria-hidden="true"><use href="#send-icon"/></svg> Send</button>
   </div>
-  <footer>MPANGO CHAT <span>·</span> EMBED PREVIEW</footer>
+  <footer>MPANGO CHAT <span>·</span> EMBED PREVIEW <button id="leave" type="button" hidden>End visitor session</button></footer>
 </section>
 </body>
 </html>
