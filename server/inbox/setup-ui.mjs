@@ -1,6 +1,6 @@
 const by=id=>document.getElementById(id);
 const notice=text=>{by('notice').textContent=text;};
-const session=()=>({controller:new AbortController(),token:undefined});
+const session=()=>({controller:new AbortController(),token:undefined,routing:new Map()});
 let scope=session();
 const owns=owner=>owner===scope;
 const createForm=by('create');
@@ -48,7 +48,7 @@ async function api(owner,path,data){
   }
   const result=await response.json();
   if(!owns(owner))throw Error('Setup session changed.');
-  if(!response.ok)throw Error(result.error);
+  if(!response.ok)throw Object.assign(Error(result.error),{status:response.status});
   return result;
 }
 function el(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
@@ -288,7 +288,16 @@ function routingEditor(owner,row,teams){
   add('Primary seat','team',pick(false),row.team);
   add('Relief seat','backup',pick(true),row.backup??'');
   form.append(el('p','The script and application ID stay the same. If the primary seat changes, its open work follows the new primary. Remove a seat from both fields to stop its access to this application.'));
-  const save=el('button','Save routing');form.append(save);
+  const save=el('button','Save routing'), reload=el('button','Reload current routing');
+  reload.type='button';
+  const fields=[...form.querySelectorAll('input,select')];
+  function controls(){
+    const state=owner.routing.get(row.id);
+    save.disabled=Boolean(state);
+    reload.disabled=state==='busy';
+    for(const field of fields)field.disabled=Boolean(state);
+  }
+  controls();form.append(save,reload);
   const log=el('ul');log.setAttribute('aria-label','Routing and availability history');
   const events=[...(row.routingHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+x.from.origin+' → '+x.to.origin+
     ' · '+x.from.team+' / '+(x.from.backup||'none')+' → '+x.to.team+' / '+(x.to.backup||'none')+
@@ -296,19 +305,68 @@ function routingEditor(owner,row,teams){
     ...(row.availabilityHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+(x.enabled?'Enabled':'Disabled')}))];
   for(const record of events.sort((a,b)=>b.at.localeCompare(a.at)))log.append(el('li',record.at+' · '+record.text));
   form.append(log);
-  form.onsubmit=async e=>{
-    e.preventDefault();if(!owns(owner)||save.disabled)return;save.disabled=true;
+  const matches=(current,expected)=>current?.origin===expected.origin&&current.team===expected.team&&
+    (current.backup??'')===(expected.backup??'');
+  const describe=current=>current.origin+' · Primary: '+current.team+' · Relief: '+(current.backup||'none')+
+    ' · Routing version '+(current.routingRevision??0);
+  async function reread(){
+    const rows=await refresh(owner,()=>{
+      owner.routing.delete(row.id);
+    });
+    return rows?.find(app=>app.id===row.id);
+  }
+  reload.onclick=async()=>{
+    if(!owns(owner)||owner.routing.get(row.id)==='busy')return;
+    owner.routing.set(row.id,'busy');controls();notice('Checking current routing…');
     try{
-      await api(owner,'routing',{id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))});
-      await refresh(owner);if(owns(owner))notice('Routing saved. The application ID and snippet did not change.');
-    }catch(err){if(owns(owner))notice(err.message);}
-    finally{if(owns(owner))save.disabled=false;}
+      const current=await reread();
+      if(owns(owner)&&current)notice('Current routing: '+describe(current)+'.');
+    }catch{
+      if(!owns(owner))return;
+      owner.routing.set(row.id,'unverified');controls();
+      notice('Could not check current routing. Reload current routing before saving again.');
+    }
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!owns(owner)||owner.routing.has(row.id))return;
+    const wanted={id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))};
+    owner.routing.set(row.id,'busy');controls();
+    notice('Saving routing…');
+    let result, failure;
+    try{result=await api(owner,'routing',wanted);}catch(err){failure=err;}
+    if(!owns(owner))return;
+    const rejected=[400,404,409].includes(failure?.status);
+    const expectedRevision=wanted.revision+(matches(row,wanted)?0:1);
+    const confirmed=result?.id===row.id&&matches(result,wanted)&&(result.routingRevision??0)===expectedRevision;
+    if(!confirmed&&!rejected)notice('Save not confirmed. Checking current routing; do not save again yet.');
+    let current;
+    try{current=await reread();}catch{
+      if(!owns(owner))return;
+      owner.routing.set(row.id,'unverified');controls();
+      notice((confirmed?'Save acknowledged for '+describe(result)+'.':
+        rejected?'Routing not saved. '+failure.message:'Save not confirmed.')+
+        ' Could not check current routing. Reload current routing before saving again.');
+      return;
+    }
+    if(!owns(owner)||!current)return;
+    const active=matches(current,wanted);
+    if(confirmed&&active&&(current.routingRevision??0)===expectedRevision){
+      notice('Routing saved. The application ID and snippet did not change.');
+    }else if(confirmed){
+      notice('Save acknowledged, but current routing has changed. Current: '+describe(current)+'.');
+    }else if(rejected){
+      notice('Routing not saved. '+failure.message+' Current: '+describe(current)+'.');
+    }else{
+      notice('Save not confirmed. '+(active?'Current routing matches your request: ':'Current routing does not match your request: ')+describe(current)+'.');
+    }
   };
   section.append(open,form);return section;
 }
-async function refresh(owner){
+async function refresh(owner,beforeRender){
   const {org,teams,apps}=await api(owner,'apps');
   if(!owns(owner))return;
+  beforeRender?.();
   by('shop').textContent='Shop: '+org;
   const select=by('create').elements.team, saved=select.value;
   select.replaceChildren(...teams.map(team=>new Option(team,team)));
@@ -322,7 +380,8 @@ async function refresh(owner){
   if(!by('usage').hidden)void showUsage();
   by('apps').replaceChildren(...apps.map(row=>{
     const card=el('article'), heading=el('h3',row.title);card.append(heading,el('p',row.origin+' · '+row.team+' · '+row.locale),
-      el('p',row.enabled?'Enabled':'Preview / disabled'));
+      el('p',row.enabled?'Enabled':'Preview / disabled'),
+      el('p','Primary: '+row.team+' · Relief: '+(row.backup||'none')+' · Routing version '+(row.routingRevision??0)));
     const toggle=el('button',row.enabled?'Disable application':'Enable application');
     toggle.onclick=async()=>{
       toggle.disabled=true;
@@ -350,6 +409,7 @@ async function refresh(owner){
     card.append(brandEditor(owner,row,heading));
     return card;
   }));
+  return apps;
 }
 signedOut('');
 by('login').onsubmit=async e=>{

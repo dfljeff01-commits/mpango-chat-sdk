@@ -141,9 +141,22 @@ test('V4 clean package: timed new-shop HTML human reception, bilingual knowledge
   await button(a,'Restore version 1').click();await a.getByRole('status').getByText(/Earlier brand restored/).waitFor();
   await button(a,'Disable application').click();await button(a,'Enable application').waitFor();
   await writeFile(html,blank);
-  const requests=[];p.on('request',r=>{if(r.url().startsWith(service))requests.push(r.url());});
+  // A poll started by the outgoing iframe during navigation is not a
+  // request made by the new page. Classify only that exact old frame.
+  const outgoing=new Set(p.frames().filter(frame=>frame!==p.mainFrame()));
+  const requests=[], outgoingRequests=[];
+  p.on('request',request=>{
+    if(!request.url().startsWith(service))return;
+    let old=false;
+    try{old=outgoing.has(request.frame());}catch{}
+    (old?outgoingRequests:requests).push(request.method());
+  });
   await p.reload();await p.getByRole('link',{name:'Existing support'}).click();
-  await p.getByRole('heading',{name:'Existing support'}).waitFor();assert.deepEqual(requests,[]);
+  await p.getByRole('heading',{name:'Existing support'}).waitFor();
+  assert.equal(await p.locator('mpango-chat-host').count(),0);
+  assert.deepEqual(requests,[]);
+  assert(outgoingRequests.every(method=>method==='GET'));
+  console.log('V4 removal: outgoing iframe polls %d; replacement page CHAT requests %d',outgoingRequests.length,requests.length);
 });
 
 test('V4 upgrade and rollback: actual V3 package, intact backup, new data stays in isolated archive',async t=>{

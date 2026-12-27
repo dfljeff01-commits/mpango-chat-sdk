@@ -3,7 +3,7 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {test} from 'node:test';
-import {root,service,start,stop,launch,page,open,ask,signIn,reply} from './local-browser.mjs';
+import {root,service,start,stop,launch,page,open,ask,signIn,reply,wait} from './local-browser.mjs';
 
 test('merchant setup: normal admin preview, HTML and React routing, independent shops and restart',async t=>{
   const d=await mkdtemp(join(tmpdir(),'setup-test-')),state=join(d,'state.json');
@@ -563,16 +563,47 @@ test('managed website move leaves three old conversations actionable without mov
   await pick(first,closed.c.id);await button(first,'Accept conversation').click();
   await button(first,'End conversation').click();await first.getByText('Conversation ended.',{exact:true}).last().waitFor();
   const waiting=await trial('Still waiting on the first site.');
-  const route=async(origin,primary,relief)=>{
+  const savedText='Routing saved. The application ID and snippet did not change.';
+  const fillRouting=async(origin,primary,relief)=>{
     await button(a,'Edit routing and website').click();
     await a.getByLabel('Website address').fill(origin);
     await a.getByLabel('Primary seat').selectOption(primary);await a.getByLabel('Relief seat').selectOption(relief);
-    await button(a,'Save routing').click();await notice(a,'Routing saved. The application ID and snippet did not change.');
   };
-  await route(prior,'alder-orders','alder-care');
-  await route(next,'alder-care','alder-orders');
+  const isRouting=r=>r.url()===service+'/api/setup/routing'&&r.request().method()==='POST';
+  const config=async()=>{const x=(await disk()).managedApps.find(c=>c.id==='alder_desk');return [x.origin,x.team,x.backup,x.routingRevision??0];};
+  const firstSave=a.waitForResponse(isRouting);
+  await fillRouting(prior,'alder-orders','alder-care');
+  await button(a,'Save routing').click();
+  assert.equal((await firstSave).status(),200);
+  await notice(a,savedText);
+  assert.deepEqual(await config(),[prior,'alder-orders','alder-care',1]);
+  await a.getByText('Primary: alder-orders · Relief: alder-care · Routing version 1',{exact:true}).waitFor();
+
+  let started,release;
+  const intercepted=new Promise(r=>{started=r;});
+  const held=new Promise(r=>{release=r;});
+  await a.route(service+'/api/setup/routing',async route=>{started();await held;await route.continue().catch(()=>{});},{times:1});
+  await fillRouting(next,'alder-care','alder-orders');
+  const secondSave=a.waitForResponse(isRouting);
+  try{
+    await button(a,'Save routing').click();await intercepted;
+    assert.notEqual(await a.locator('#notice').textContent(),savedText,'Previous success cannot stand for the second save');
+    await notice(a,'Saving routing…');
+    assert.deepEqual(await config(),[prior,'alder-orders','alder-care',1]);
+  }finally{release();}
+  const secondResponse=await secondSave;
+  assert.equal(secondResponse.status(),200);
+  await notice(a,savedText);
+  const payload=await secondResponse.json();
+  assert.deepEqual([payload.origin,payload.team,payload.backup,payload.routingRevision],[next,'alder-care','alder-orders',2]);
+  const configured=[next,'alder-care','alder-orders',2];
+  assert.deepEqual(await config(),configured);
+  await a.getByText(next+' · alder-care · en',{exact:true}).waitFor();
+  await a.getByText('Primary: alder-care · Relief: alder-orders · Routing version 2',{exact:true}).waitFor();
   assert.equal(await a.getByLabel('HTML snippet').inputValue(),snippet);
   await stop(s.p);s=await boot();a=await admin();
+  assert.deepEqual(await config(),configured);
+  await a.getByText(next+' · alder-care · en',{exact:true}).waitFor();
   first=await seat('alder-care');
   const refresh=async()=>{
     if(!await a.locator('#usage').isVisible())await button(a,'Usage and work queue').click();
@@ -637,6 +668,87 @@ test('managed website move leaves three old conversations actionable without mov
   const newTask=report.getByRole('listitem').filter({hasText:newEntry.id});
   assert.match(await newTask.textContent(),/Website: http:\/\/127\.0\.0\.1:4203/);
   assert(!((await newTask.textContent()).includes('Previous site')));
+  await pick(first,newEntry.id);await button(first,'Accept conversation').click();
+  await first.getByText('Visitor: New website still receives ordinary work.',{exact:true}).waitFor();
+  await first.locator('#draft').fill('New site reply from the current primary.');
+  await button(first,'Send reply').click();
+  await p.bringToFront();await f.getByText('New site reply from the current primary.',{exact:true}).waitFor();
+  await wait(async()=>Boolean((await disk()).conversations[newEntry.id].messages[1]?.displayed),'New site reply was not displayed');
+  const finalState=(await disk()).conversations;
+  assert.equal(finalState[newEntry.id].messages[1].agentId,'alder-care');
   await stop(s.p);s=await boot();
-  assert.deepEqual((await disk()).conversations,saved);
+  assert.deepEqual((await disk()).conversations,finalState);
+});
+
+test('routing save recovery distinguishes rejection, lost acknowledgment, and stale shop responses',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'save-routing-')),file=join(d,'state.json');
+  const s=await start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:file});
+  const b=await launch();
+  t.after(async()=>{await b.close();await stop(s.p);await rm(d,{recursive:true,force:true});});
+  const read=async()=>JSON.parse(await readFile(file,'utf8'));
+  const origin='http://127.0.0.1:4201',next='http://127.0.0.1:4203',third='http://127.0.0.1:4206';
+  const state=async()=>{const x=(await read()).managedApps.find(row=>row.id==='alder_review');return [x.origin,x.team,x.backup??'',x.routingRevision??0];};
+  const a=await page(b,service+'/setup'),button=(name)=>a.getByRole('button',{name,exact:true});
+  const msg=(text)=>a.locator('#notice').getByText(text,{exact:false}).waitFor();
+  const saved='Routing saved. The application ID and snippet did not change.';
+  async function signin(org){
+    await a.getByLabel('Administrator code').fill((await read()).setupAdmins[org]);
+    await button('Sign in to setup').click();
+    await a.getByRole('heading',{name:'Shop: '+org}).waitFor();
+  }
+  async function fill(value){
+    await button('Edit routing and website').click();
+    await a.getByLabel('Website address').fill(value);
+  }
+  await signin('alder');
+  for(const [k,v] of [['Application name','Routing review'],['App ID','review'],['Site origin',origin]])await a.getByLabel(k).fill(v);
+  await button('Create preview').click();await msg('Preview created.');
+  await fill(origin+'/not-an-origin');await button('Save routing').click();
+  await msg('Routing not saved.');
+  assert.deepEqual(await state(),[origin,'alder-care','',0]);
+
+  const endpoint=service+'/api/setup/routing';
+  await a.route(endpoint,route=>route.abort(),{times:1});
+  await fill(next);await button('Save routing').click();
+  await msg('Save not confirmed. Current routing does not match your request: '+origin);
+  assert.deepEqual(await state(),[origin,'alder-care','',0]);
+
+  const posts=[];
+  await a.route(endpoint,async route=>{
+    posts.push((await route.fetch()).status());
+    await route.abort();
+  },{times:1});
+  await a.route(service+'/api/setup/apps',route=>route.abort(),{times:1});
+  await fill(next);await button('Save routing').click();
+  await msg('Save not confirmed. Could not check current routing.');
+  assert.equal(await button('Save routing').isDisabled(),true);
+  assert.deepEqual(await state(),[next,'alder-care','',1]);assert.deepEqual(posts,[200]);
+  await button('Reload current routing').click();
+  await msg('Current routing: '+next+' · Primary: alder-care · Relief: none · Routing version 1.');
+  assert.notEqual(await a.locator('#notice').textContent(),saved);
+  assert.deepEqual(await state(),[next,'alder-care','',1]);
+
+  await a.route(endpoint,async route=>{posts.push((await route.fetch()).status());await route.abort();},{times:1});
+  await fill(third);await button('Save routing').click();
+  await msg('Save not confirmed. Current routing matches your request: '+third);
+  assert.deepEqual(await state(),[third,'alder-care','',2]);assert.deepEqual(posts,[200,200]);
+
+  let release,started,done;
+  const seen=new Promise(r=>{started=r;}), held=new Promise(r=>{release=r;}), end=new Promise(r=>{done=r;});
+  await a.route(endpoint,async route=>{
+    try{
+      const response=await route.fetch();
+      assert.equal(response.status(),200);started();
+      await held;await route.fulfill({response}).catch(()=>{});
+    }finally{done();}
+  },{times:1});
+  await fill(next);
+  try{
+    await button('Save routing').click();await seen;
+    await button('Sign out').click();await signin('willow');
+    release();await end;
+    assert.equal(await a.locator('#notice').textContent(),'Signed in.');
+    assert.equal(await a.getByText('Routing review',{exact:true}).count(),0);
+    assert.deepEqual(await state(),[next,'alder-care','',3]);
+  }finally{release();}
 });
