@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "entries": [
+    {"id":"dispatch:hours-en","org":"tilia","app":"tilia_catalog","language":"en","question":"When are you open?","answer":"The fictional Tilia desk opens at eleven.","source":"Tilia demo operating hours","version":1,"status":"published"},
+    {"id":"dispatch:hours-sw","org":"tilia","app":"tilia_catalog","language":"sw","question":"Mnafungua lini?","answer":"Dawati la mfano la Tilia linafunguliwa saa tano asubuhi.","source":"Saa za mfano za Tilia","version":1,"status":"published"},
+    {"id":"other:hours-en","org":"tilia","app":"tilia_catalog","language":"en","question":"When are you open?","answer":"This is not part of the dispatch catalog.","source":"Unselected synthetic catalog","version":1,"status":"published"},
+    {"id":"counter:hours-en","org":"bracken","app":"bracken_counter","language":"en","question":"When are you open?","answer":"This Bracken entry is not enabled for automatic use.","source":"Bracken demo desk","version":1,"status":"published"}
+  ]
+}

@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "local_html-hours-en",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "en",
+      "question": "When are you open?",
+      "answer": "Our demo desk is open from 8 am to 4 pm.",
+      "source": "Cedar counter hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "What are your hours?",
+        "When do you open?"
+      ]
+    },
+    {
+      "id": "local_html-hours-sw",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "sw",
+      "question": "Mnafungua lini?",
+      "answer": "Dawati letu la majaribio linafunguliwa kuanzia saa mbili asubuhi hadi saa kumi alasiri.",
+      "source": "Cedar counter hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Saa za kufungua ni zipi?",
+        "Mnafungua saa ngapi?"
+      ]
+    },
+    {
+      "id": "local_react-hours-en",
+      "org": "Cedar",
+      "app": "local_react",
+      "language": "en",
+      "question": "When are you open?",
+      "answer": "Our demo desk is open from 10 am to 6 pm.",
+      "source": "Cedar online desk hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "What are your hours?",
+        "When do you open?"
+      ]
+    },
+    {
+      "id": "local_react-hours-sw",
+      "org": "Cedar",
+      "app": "local_react",
+      "language": "sw",
+      "question": "Mnafungua lini?",
+      "answer": "Dawati letu la majaribio linafunguliwa kuanzia saa nne asubuhi hadi saa kumi na mbili jioni.",
+      "source": "Cedar online desk hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Saa za kufungua ni zipi?",
+        "Mnafungua saa ngapi?"
+      ]
+    },
+    {
+      "id": "local_harbor-hours-en",
+      "org": "Harbor",
+      "app": "local_harbor",
+      "language": "en",
+      "question": "When are you open?",
+      "answer": "Our demo desk is open from noon to 8 pm.",
+      "source": "Harbor counter hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "What are your hours?",
+        "When do you open?"
+      ]
+    },
+    {
+      "id": "local_harbor-hours-sw",
+      "org": "Harbor",
+      "app": "local_harbor",
+      "language": "sw",
+      "question": "Mnafungua lini?",
+      "answer": "Dawati letu la majaribio linafunguliwa kuanzia saa sita mchana hadi saa mbili usiku.",
+      "source": "Harbor counter hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Saa za kufungua ni zipi?",
+        "Mnafungua saa ngapi?"
+      ]
+    },
+    {
+      "id": "local_html-delivery-en",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "en",
+      "question": "Do you deliver?",
+      "answer": "The fictional Cedar counter offers pickup only.",
+      "source": "Cedar counter delivery policy",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Is delivery available?"
+      ]
+    },
+    {
+      "id": "local_html-delivery-sw",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "sw",
+      "question": "Je, mnasafirisha bidhaa?",
+      "answer": "Kaunta ya mfano ya Cedar inaruhusu kuchukua bidhaa kauntani tu.",
+      "source": "Cedar counter delivery policy",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Je, kuna huduma ya usafirishaji?"
+      ]
+    },
+    {
+      "id": "local_html-returns-en",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "en",
+      "question": "Can I return an item?",
+      "answer": "The fictional Cedar counter accepts returns within five days.",
+      "source": "Cedar counter returns policy",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "What is your return policy?"
+      ]
+    },
+    {
+      "id": "local_html-returns-sw",
+      "org": "Cedar",
+      "app": "local_html",
+      "language": "sw",
+      "question": "Je, ninaweza kurudisha bidhaa?",
+      "answer": "Kaunta ya mfano ya Cedar inakubali bidhaa zirudishwe ndani ya siku tano.",
+      "source": "Cedar counter returns policy",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Sera yenu ya kurudisha bidhaa ni ipi?"
+      ]
+    }
+  ]
+}

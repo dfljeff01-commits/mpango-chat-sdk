@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "entries": [
+    {
+      "id": "local_handoff-hours-en",
+      "org": "Cedar",
+      "app": "local_handoff",
+      "language": "en",
+      "question": "When are you open?",
+      "answer": "Our fictional Cedar desk is open from 9 am to 5 pm.",
+      "source": "Cedar reception hours",
+      "version": 1,
+      "status": "published"
+    },
+    {
+      "id": "local_handoff-hours-sw",
+      "org": "Cedar",
+      "app": "local_handoff",
+      "language": "sw",
+      "question": "Mnafungua lini?",
+      "answer": "Dawati letu la mfano la Cedar linafunguliwa saa tatu asubuhi hadi saa kumi na moja jioni.",
+      "source": "Saa za dawati la Cedar",
+      "version": 1,
+      "status": "published"
+    },
+    {
+      "id": "local_react-hours-en",
+      "org": "Cedar",
+      "app": "local_react",
+      "language": "en",
+      "question": "When are you open?",
+      "answer": "Our demo desk is open from 10 am to 6 pm.",
+      "source": "Cedar online desk hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "What are your hours?",
+        "When do you open?"
+      ]
+    },
+    {
+      "id": "local_react-hours-sw",
+      "org": "Cedar",
+      "app": "local_react",
+      "language": "sw",
+      "question": "Mnafungua lini?",
+      "answer": "Dawati letu la majaribio linafunguliwa kuanzia saa nne asubuhi hadi saa kumi na mbili jioni.",
+      "source": "Cedar online desk hours",
+      "version": 1,
+      "status": "published",
+      "aliases": [
+        "Saa za kufungua ni zipi?",
+        "Mnafungua saa ngapi?"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,448 @@
+const by=id=>document.getElementById(id);
+const notice=text=>{by('notice').textContent=text;};
+const session=()=>({controller:new AbortController(),token:undefined,routing:new Map()});
+let scope=session();
+const owns=owner=>owner===scope;
+const createForm=by('create');
+function showSupportMode(){
+  const member=createForm.elements.supportMode.value==='member';
+  by('member-note').hidden=!member;
+  createForm.elements.trial.disabled=member;
+  if(member)createForm.elements.trial.checked=false;
+}
+createForm.elements.supportMode.onchange=showSupportMode;
+
+function signedOut(message){
+  const previous=scope;
+  scope=session();
+  previous.controller.abort();
+  const form=by('create');
+  form.reset();
+  showSupportMode();
+  form.querySelector('button').disabled=false;
+  form.elements.team.replaceChildren();
+  form.elements.backup.replaceChildren();
+  by('login').reset();
+  by('login').querySelector('button').disabled=false;
+  const filter=by('usage-filter');
+  const today=new Date().toISOString().slice(0,10);
+  filter.elements.app.replaceChildren();
+  by('trial-filter').value='all';
+  filter.elements.from.value=filter.elements.to.value=today;
+  by('usage-data').replaceChildren();by('usage-status').textContent='';
+  by('usage').hidden=true;by('usage-open').setAttribute('aria-expanded','false');
+  by('shop').textContent='';by('apps').replaceChildren();
+  by('workspace').hidden=true;by('login').hidden=false;
+  notice(message);
+}
+async function api(owner,path,data){
+  if(!owns(owner))throw Error('Setup session changed.');
+  const headers=owner.token?{Authorization:'Bearer '+owner.token}:{};
+  if(data)headers['Content-Type']='application/json';
+  const response=await fetch('/api/setup/'+path,{method:data?'POST':'GET',headers,
+    body:data&&JSON.stringify(data),signal:AbortSignal.any([owner.controller.signal,AbortSignal.timeout(2500)])});
+  if(!owns(owner))throw Error('Setup session changed.');
+  if(response.status===401&&owner.token){
+    signedOut('Setup session expired. Sign in again.');
+    throw Error('Setup session expired.');
+  }
+  const result=await response.json();
+  if(!owns(owner))throw Error('Setup session changed.');
+  if(!response.ok)throw Object.assign(Error(result.error),{status:response.status});
+  return result;
+}
+function el(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
+const brandLabels={title:'Brand name',en:'English welcome',sw:'Kiswahili welcome',color:'Theme color',dock:'Dock direction'};
+function brandEditor(owner,initial,heading){
+  let row=initial;
+  const section=el('details'), summary=el('summary','Brand settings');
+  section.append(summary);
+  function render(){
+    const current=row.brandHistory.at(-1);
+    heading.textContent=current.values.title;
+    const hint=el('p','Preview is private. Save draft before publishing. Visitors see published changes when they reload. Restoring a version keeps messages and receiving group unchanged.');
+    const form=el('form'), inputs={};
+    for(const key of Object.keys(brandLabels)){
+      const label=el('label',brandLabels[key]+' ');
+      const input=el(key==='dock'?'select':key==='title'||key==='color'?'input':'textarea');
+      input.name=key;input.required=true;
+      if(key==='dock')input.append(new Option('Right','right'),new Option('Left','left'));
+      else if(key==='color')input.type='color';
+      else input.maxLength=key==='title'?80:480;
+      input.value=(row.brandDraft??current.values)[key];
+      label.append(input);form.append(label);inputs[key]=input;
+    }
+    const button=(text)=>{const node=el('button',text);node.type='button';return node;};
+    const save=el('button','Save draft'), publish=button('Publish saved draft');
+    const stored=row.brandDraft;
+    const getValues=()=>Object.fromEntries(Object.entries(inputs).map(([key,input])=>[key,input.value]));
+    const published=el('p','Published version '+current.version);
+    const width=el('label','Preview width '), size=el('select');
+    size.append(new Option('Phone','phone'),new Option('Desktop','desktop'));width.append(size);
+    const language=el('label','Preview in '), lang=el('select');
+    lang.append(new Option('English','en'),new Option('Kiswahili','sw'));lang.value=row.locale;language.append(lang);
+    const preview=el('div'), bubble=el('div'), title=el('strong'), welcome=el('p'), launcher=el('span');
+    preview.className='brand-preview';bubble.className='brand-bubble';launcher.className='brand-launcher';
+    bubble.append(title,welcome,launcher);preview.append(bubble);
+    function updatePreview(){
+      const values=getValues();
+      preview.dataset.size=size.value;preview.dataset.dock=values.dock;
+      bubble.lang=lang.value;title.textContent=values.title;welcome.textContent=values[lang.value];
+      launcher.textContent=lang.value==='en'?'Chat with us':'Zungumza nasi';
+      const luminance=[1,3,5].map(i=>parseInt(values.color.slice(i,i+2),16)/255)
+        .map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+        .reduce((sum,v,i)=>sum+v*[.2126,.7152,.0722][i],0);
+      preview.style.setProperty('--brand',values.color);
+      preview.style.setProperty('--ink',luminance>.179?'#000':'#fff');
+      publish.disabled=!stored||Object.keys(inputs).some(key=>values[key]!==stored[key]);
+    }
+    form.oninput=updatePreview;size.onchange=updatePreview;lang.onchange=updatePreview;
+    async function change(action,extra,success){
+      const active=document.activeElement;
+      const controls=[...section.querySelectorAll('button,input,select,textarea')];
+      controls.forEach(c=>c.disabled=true);
+      try{
+        row=await api(owner,'brand',{id:row.id,revision:row.brandRevision??0,action,...extra});
+        if(owns(owner)){render();summary.focus();notice(success);}
+      }catch(err){
+        if(owns(owner)){controls.forEach(c=>c.disabled=false);updatePreview();active?.focus();notice(err.message);}
+      }
+    }
+    form.onsubmit=e=>{e.preventDefault();void change('save',{values:getValues()},'Draft saved. Visitors still see the published version.');};
+    publish.onclick=()=>void change('publish',{},'Brand published. Visitors can reload the same website.');
+    form.append(save,publish);
+    const log=el('ol');log.setAttribute('aria-label','Brand version history');
+    for(const record of [...row.brandHistory].reverse()){
+      const line=el('li','Version '+record.version+' · '+row.id+' · '+(record.actor??'Initial setup')+
+        (record.at?' · '+record.at:'')+' · '+(record.action==='restore'?'Restored from '+record.restoredFrom+' · ':'')+
+        (record.changed.map(key=>brandLabels[key]).join(', ')||'Initial settings'));
+      if(record!==current){
+        const restore=button('Restore version '+record.version);
+        restore.onclick=()=>void change('restore',{version:record.version},'Earlier brand restored as a new published version.');
+        line.append(' ',restore);
+      }
+      log.append(line);
+    }
+    section.replaceChildren(summary,hint,published,form,width,language,preview,el('h4','Version history'),log);
+    updatePreview();
+  }
+  render();return section;
+}
+const metrics={
+  newConversations:['New conversations','First visitor message or request; opening the widget alone does not count.'],
+  waitingEntries:['New entries into the human queue','First time waiting for a human on this conversation.'],
+  trialInquiries:['Confirmed trial inquiries','One visitor-confirmed inquiry per conversation; not the preview.'],
+  followUps:['Follow-ups marked','First agent follow-up mark; does not mean a reply was seen.']
+};
+const usageFilter=by('usage-filter');
+let usageRun=0;
+async function showUsage(){
+  const run=++usageRun, owner=scope, output=by('usage-data'), status=by('usage-status');
+  output.replaceChildren();status.textContent='Loading usage…';
+  try{
+    const data=await api(owner,'usage?'+new URLSearchParams(new FormData(usageFilter)));
+    if(run!==usageRun||!owns(owner))return;
+    status.textContent=data.undated?'Some older conversations lack timestamps and may not appear in date totals.':'';
+    output.append(el('h3','Activity in selected UTC dates'));
+    const totals=el('dl');
+    for(const [key,[title,description]] of Object.entries(metrics)){
+      totals.append(el('dt',title),el('dd',String(data.counts[key])),el('dd',description));
+    }
+    output.append(totals,el('h3','Current work queue'));
+    output.append(el('p','Waiting for an agent now: '+data.current.waiting),
+      el('p','Open trial inquiries not marked followed up: '+data.current.trialToFollow),
+      el('p','Closed chat inquiries still pending: '+data.closedPending),
+      el('p','Archived in selected dates: '+data.archivedInRange+' (separate from follow-up or reply).'));
+    const queue=el('ul');queue.setAttribute('aria-label','Active conversations');
+    const view=by('trial-filter').value, reasons={no_reply_channel:'Closed chat; no reply channel',duplicate:'Duplicate inquiry',no_action:'No further local action needed'};
+    const visible=c=>view==='all'||(view==='pending'&&c.pending)||
+      (view==='closed'&&c.closed&&c.pending)||(view==='followed'&&c.followedUp)||(view==='archived'&&c.archived);
+    for(const c of data.tasks.filter(visible)){
+      const row=el('li',c.app+' · '+c.id+' · '+
+        (c.waiting?'Waiting for an agent':c.accepted?'Accepted by an agent':'No assigned agent')+' · '+c.unread+' unread visitor messages'+
+        (c.closed?' · Chat ended':'')+
+        (c.source?' · Website: '+c.source:'')+(c.formerSite?' · Previous site, internal handling only':'')+
+        (c.trial?' · Trial submitted · '+(c.archived?'Archived: '+reasons[c.archived.reason]+' by '+c.archived.agentId:
+          c.followedUp?'Marked followed up':'Not marked followed up')+' · Last handled (UTC): '+(c.handledAt??'Not recorded'):'')+
+        (c.replied?' · Replied in chat · '+(c.displayed?'Latest reply shown in chat':'Latest reply not yet shown'):' · No agent reply yet')+
+        ' · '+(c.enabled?'Agent: '+c.team:'Application disabled; enable it before responding')+' · ');
+      if(c.enabled&&(!c.closed||c.pending)){
+        const link=el('a','Open in agent inbox');link.href='/inbox?conversation='+encodeURIComponent(c.id);row.append(link);
+        row.append(' (authorized agent sign-in required)');
+      }
+      queue.append(row);
+    }
+    output.append(queue.children.length?queue:el('p','No active conversations for this selection.'));
+    const history=el('details'), heading=el('summary','Event details for selected dates ('+data.events.length+')');
+    const list=el('ul');list.setAttribute('aria-label','Usage events');
+    for(const event of data.events){
+      const entry=el('li'), label=el('span',event.at+' · '+event.app+' · '+event.conversation+' · '+
+        (event.type==='archives'?'Inquiry archived':metrics[event.type][0]));
+      entry.append(label);
+      if(event.source)entry.append(' · '+event.source);
+      list.append(entry);
+    }
+    history.append(heading,data.events.length?list:el('p','No recorded activity on these dates.'));
+    output.append(history);
+  }catch(err){
+    if(run===usageRun&&owns(owner))status.textContent=err.message;
+  }
+}
+by('trial-filter').onchange=()=>{if(scope.token&&!by('usage').hidden)void showUsage();};
+usageFilter.onsubmit=e=>{e.preventDefault();void showUsage();};
+by('usage-open').onclick=()=>{
+  const panel=by('usage');
+  panel.hidden=!panel.hidden;
+  by('usage-open').setAttribute('aria-expanded',String(!panel.hidden));
+  if(scope.token&&!panel.hidden)void showUsage();
+};
+function knowledgeEditor(owner,initial){
+  let row=initial;
+  const section=el('section'), open=el('button','Manage local knowledge'), panel=el('section');
+  open.type='button';open.setAttribute('aria-expanded','false');panel.hidden=true;
+  open.onclick=()=>{panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));};
+  section.append(open,panel);
+  const makeButton=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
+  let busy=false;
+  async function change(action,extra,text,id){
+    if(busy||!owns(owner))return;
+    busy=true;
+    try{
+      const next=await api(owner,'knowledge',{id:row.id,revision:row.knowledgeRevision??0,action,...extra});
+      if(owns(owner)){row=next;render(id);notice(text);}
+    }catch(err){if(owns(owner))notice(err.message);}
+    finally{busy=false;}
+  }
+  function render(selected=''){
+    const raw=row.managedKnowledge??[];
+    const pick=el('select'), label=el('label','Knowledge entry ');
+    pick.append(new Option('New question pair',''),...raw.map(x=>new Option(x.id,x.id)));
+    pick.value=selected;label.append(pick);
+    pick.onchange=()=>render(pick.value);
+    const found=raw.find(x=>x.id===selected), active=found?.versions.at(-1);
+    const form=el('form'), id=el('input');
+    id.maxLength=24;id.required=true;id.readOnly=Boolean(found);id.value=selected;
+    const idLabel=el('label','Knowledge ID ');idLabel.append(id);form.append(idLabel);
+    const inputs={};
+    for(const [lang,name] of [['en','English'],['sw','Kiswahili']]){
+      const box=el('fieldset');box.append(el('legend',name));
+      inputs[lang]={};
+      const base=(found?.draft??active?.values??found?.versions.findLast(v=>v.values)?.values)?.[lang];
+      for(const [key,title,max] of [['question','question',160],['answer','answer',360],['source','source',100],['aliases','aliases (one per line)',504]]){
+        const entryLabel=el('label',name+' '+title+' ');
+        const input=el(key==='question'||key==='source'?'input':'textarea');
+        input.maxLength=max;input.required=key!=='aliases';
+        input.value=key==='aliases'?(base?.aliases??[]).join('\n'):(base?.[key]??'');
+        entryLabel.append(input);box.append(entryLabel);inputs[lang][key]=input;
+      }
+      form.append(box);
+    }
+    const preview=el('div');preview.setAttribute('aria-label','Private knowledge preview');
+    const readValues=()=>Object.fromEntries(Object.entries(inputs).map(([lang,fields])=>[lang,Object.fromEntries(
+      Object.entries(fields).map(([key,input])=>[key,key==='aliases'?input.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean):input.value]))]));
+    const paint=()=>{
+      const draft=readValues();
+      preview.replaceChildren(...['en','sw'].map(lang=>el('p',lang+': '+draft[lang].question+' → '+draft[lang].answer+' · '+draft[lang].source)));
+    };
+    form.oninput=()=>{paint();publish.disabled=true;};paint();
+    const save=el('button','Save knowledge draft');
+    form.onsubmit=e=>{e.preventDefault();void change('draft',{entryId:id.value,values:readValues()},'Knowledge draft saved privately.',id.value);};
+    const publish=makeButton('Publish knowledge draft',()=>void change('publish',{entryId:selected},'Knowledge published.',selected));
+    publish.disabled=!found?.draft;
+    form.append(save,publish);
+    const withdraw=makeButton('Withdraw knowledge entry',()=>void change('withdraw',{entryId:selected},'Knowledge withdrawn.',selected));
+    withdraw.hidden=!active?.values;
+    const list=el('ul');list.setAttribute('aria-label','Knowledge version history');
+    for(const v of [...(found?.versions??[])].reverse()){
+      const li=el('li','Version '+v.number+' · '+v.action+' · '+v.actor+' · '+v.at);
+      if(v.values&&v!==active)li.append(' ',makeButton('Restore knowledge version '+v.number,
+        ()=>void change('restore',{entryId:selected,version:v.number},'Earlier knowledge published as a new version.',selected)));
+      list.append(li);
+    }
+    const toggle=makeButton(row.assistant?'Disable local assistant':'Enable local assistant',
+      ()=>void change('toggle',{enabled:!row.assistant},row.assistant?'Local assistant disabled. Human reception remains.':'Local assistant enabled for this app.',selected));
+    panel.replaceChildren(el('p','Only published answers from this application reach visitors. Preview and drafts stay private.'),
+      toggle,label,form,preview,withdraw,el('h4','Knowledge versions'),list);
+  }
+  render();return section;
+}
+function routingEditor(owner,row,teams){
+  const section=el('section'), open=el('button','Edit routing and website');
+  open.type='button';open.setAttribute('aria-expanded','false');
+  const form=el('form');form.hidden=true;
+  open.onclick=()=>{
+    form.hidden=!form.hidden;open.setAttribute('aria-expanded',String(!form.hidden));
+  };
+  const add=(label,name,input,value)=>{
+    const wrapper=el('label',label+' ');input.name=name;input.value=value;
+    wrapper.append(input);form.append(wrapper);
+  };
+  const origin=el('input');origin.required=true;
+  add('Website address','origin',origin,row.origin);
+  const pick=optional=>{
+    const select=el('select');
+    if(optional)select.append(new Option('No relief seat',''));
+    for(const id of teams)select.append(new Option(id,id));
+    return select;
+  };
+  add('Primary seat','team',pick(false),row.team);
+  add('Relief seat','backup',pick(true),row.backup??'');
+  form.append(el('p','The script and application ID stay the same. If the primary seat changes, its open work follows the new primary. Remove a seat from both fields to stop its access to this application.'));
+  const save=el('button','Save routing'), reload=el('button','Reload current routing');
+  reload.type='button';
+  const fields=[...form.querySelectorAll('input,select')];
+  function controls(){
+    const state=owner.routing.get(row.id);
+    save.disabled=Boolean(state);
+    reload.disabled=state==='busy';
+    for(const field of fields)field.disabled=Boolean(state);
+  }
+  controls();form.append(save,reload);
+  const log=el('ul');log.setAttribute('aria-label','Routing and availability history');
+  const events=[...(row.routingHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+x.from.origin+' → '+x.to.origin+
+    ' · '+x.from.team+' / '+(x.from.backup||'none')+' → '+x.to.team+' / '+(x.to.backup||'none')+
+    (x.handoffs.length?' · '+x.handoffs.map(h=>h.id+' '+h.from+' → '+h.to).join('; '):' · No work reassigned')})),
+    ...(row.availabilityHistory??[]).map(x=>({at:x.at,text:x.actor+' · '+(x.enabled?'Enabled':'Disabled')}))];
+  for(const record of events.sort((a,b)=>b.at.localeCompare(a.at)))log.append(el('li',record.at+' · '+record.text));
+  form.append(log);
+  const matches=(current,expected)=>current?.origin===expected.origin&&current.team===expected.team&&
+    (current.backup??'')===(expected.backup??'');
+  const describe=current=>current.origin+' · Primary: '+current.team+' · Relief: '+(current.backup||'none')+
+    ' · Routing version '+(current.routingRevision??0);
+  async function reread(){
+    const rows=await refresh(owner,()=>{
+      owner.routing.delete(row.id);
+    });
+    return rows?.find(app=>app.id===row.id);
+  }
+  reload.onclick=async()=>{
+    if(!owns(owner)||owner.routing.get(row.id)==='busy')return;
+    owner.routing.set(row.id,'busy');controls();notice('Checking current routing…');
+    try{
+      const current=await reread();
+      if(owns(owner)&&current)notice('Current routing: '+describe(current)+'.');
+    }catch{
+      if(!owns(owner))return;
+      owner.routing.set(row.id,'unverified');controls();
+      notice('Could not check current routing. Reload current routing before saving again.');
+    }
+  };
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(!owns(owner)||owner.routing.has(row.id))return;
+    const wanted={id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))};
+    owner.routing.set(row.id,'busy');controls();
+    notice('Saving routing…');
+    let result, failure;
+    try{result=await api(owner,'routing',wanted);}catch(err){failure=err;}
+    if(!owns(owner))return;
+    const rejected=[400,404,409].includes(failure?.status);
+    const expectedRevision=wanted.revision+(matches(row,wanted)?0:1);
+    const confirmed=result?.id===row.id&&matches(result,wanted)&&(result.routingRevision??0)===expectedRevision;
+    if(!confirmed&&!rejected)notice('Save not confirmed. Checking current routing; do not save again yet.');
+    let current;
+    try{current=await reread();}catch{
+      if(!owns(owner))return;
+      owner.routing.set(row.id,'unverified');controls();
+      notice((confirmed?'Save acknowledged for '+describe(result)+'.':
+        rejected?'Routing not saved. '+failure.message:'Save not confirmed.')+
+        ' Could not check current routing. Reload current routing before saving again.');
+      return;
+    }
+    if(!owns(owner)||!current)return;
+    const active=matches(current,wanted);
+    if(confirmed&&active&&(current.routingRevision??0)===expectedRevision){
+      notice('Routing saved. The application ID and snippet did not change.');
+    }else if(confirmed){
+      notice('Save acknowledged, but current routing has changed. Current: '+describe(current)+'.');
+    }else if(rejected){
+      notice('Routing not saved. '+failure.message+' Current: '+describe(current)+'.');
+    }else{
+      notice('Save not confirmed. '+(active?'Current routing matches your request: ':'Current routing does not match your request: ')+describe(current)+'.');
+    }
+  };
+  section.append(open,form);return section;
+}
+async function refresh(owner,beforeRender){
+  const {org,teams,apps}=await api(owner,'apps');
+  if(!owns(owner))return;
+  beforeRender?.();
+  by('shop').textContent='Shop: '+org;
+  const select=by('create').elements.team, saved=select.value;
+  select.replaceChildren(...teams.map(team=>new Option(team,team)));
+  if(teams.includes(saved))select.value=saved;
+  const backup=by('create').elements.backup, oldBackup=backup.value;
+  backup.replaceChildren(new Option('No backup',''),...teams.map(team=>new Option(team,team)));
+  if(teams.includes(oldBackup))backup.value=oldBackup;
+  const usageApps=usageFilter.elements.app, oldApp=usageApps.value;
+  usageApps.replaceChildren(new Option('All my applications',''),...apps.map(row=>new Option(row.brandHistory.at(-1).values.title+' ('+row.id+')',row.id)));
+  if(apps.some(row=>row.id===oldApp))usageApps.value=oldApp;
+  if(!by('usage').hidden)void showUsage();
+  by('apps').replaceChildren(...apps.map(row=>{
+    const card=el('article'), heading=el('h3',row.title);card.append(heading,el('p',row.origin+' · '+row.team+' · '+row.locale),
+      el('p',row.enabled?'Enabled':'Preview / disabled'),
+      el('p','Primary: '+row.team+' · Relief: '+(row.backup||'none')+' · Routing version '+(row.routingRevision??0)));
+    const toggle=el('button',row.enabled?'Disable application':'Enable application');
+    toggle.onclick=async()=>{
+      toggle.disabled=true;
+      try{
+        await api(owner,'availability',{id:row.id,enabled:!row.enabled});await refresh(owner);
+        if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
+      }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
+    };
+    card.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
+    const member=row.supportMode==='member';
+    card.append(el('p',member?'Signed-in account help · Manual only · Host developer required':'Anonymous website'),
+      routingEditor(owner,row,teams));
+    if(!member)card.append(knowledgeEditor(owner,row));
+    for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
+      const wrapper=el('label',label), textarea=el('textarea');
+      textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
+      const copy=el('button','Copy '+label);
+      copy.onclick=async()=>{
+        if(!owns(owner))return;
+        try{await navigator.clipboard.writeText(code);if(owns(owner))notice(label+' copied.');}
+        catch{if(owns(owner)){textarea.focus();textarea.select();notice('Code selected. Copy it with your keyboard.');}}
+      };
+      card.append(wrapper,copy);
+    }
+    card.append(brandEditor(owner,row,heading));
+    return card;
+  }));
+  return apps;
+}
+signedOut('');
+by('login').onsubmit=async e=>{
+  e.preventDefault();
+  const form=e.currentTarget, button=form.querySelector('button');
+  if(button.disabled)return;
+  const owner=scope, data=Object.fromEntries(new FormData(form));
+  form.reset();button.disabled=true;
+  try{
+    const result=await api(owner,'login',data);
+    if(!owns(owner))return;
+    owner.token=result.token;
+    await refresh(owner);
+    if(owns(owner)){by('workspace').hidden=false;form.hidden=true;notice('Signed in.');}
+  }catch(err){if(owns(owner))signedOut(err.message);}
+  finally{if(owns(owner))button.disabled=false;}
+};
+by('logout').onclick=()=>{
+  const {token}=scope;
+  signedOut('Signed out.');
+  if(token)void fetch('/api/setup/logout',{
+    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:'{}',signal:AbortSignal.timeout(2500)
+  }).catch(()=>{});
+};
+by('create').onsubmit=async e=>{
+  e.preventDefault();
+  const owner=scope,form=e.currentTarget,button=form.querySelector('button');
+  if(!owner.token||button.disabled)return;
+  button.disabled=true;
+  try{
+    await api(owner,'apps',Object.fromEntries(new FormData(form)));await refresh(owner);
+    if(owns(owner)){form.reset();showSupportMode();notice('Preview created. Review the details before enabling.');}
+  }catch(err){if(owns(owner))notice(err.message);}
+  finally{if(owns(owner))button.disabled=false;}
+};
