@@ -19,6 +19,9 @@ function appActive(chat){
   const row=apps.get(chat.app);
   return Boolean(row?.enabled&&row.org===chat.org&&(!chat.parent||row.parents.includes(chat.parent)));
 }
+const formerSite=(chat,row=apps.get(chat.app))=>Boolean(
+  row?.managed&&row.org===chat.org&&chat.parent&&!row.parents.includes(chat.parent));
+const internalActions=new Set(['take','transfer','close','trial-archive']);
 const assistantFor=chat=>{
   const row=apps.get(chat.app);
   return !chat.member&&appActive(chat)&&(row.managed?row.assistant===true:
@@ -179,11 +182,11 @@ return createServer(async (req,res) => {
       if(identity.status)return memberError(res,identity.status);
       if(method==='GET')return json(res,200,{enabled:true});
       let chat=Object.values(state.conversations).find(c=>
-        c.app===row.id&&c.org===row.org&&c.member===identity.member&&!c.closed);
+        c.app===row.id&&c.org===row.org&&c.member===identity.member&&!c.closed&&!formerSite(c,row));
       if(!chat){
         // A completed help thread remains readable until the member explicitly starts a new one.
         if(data.fresh!==true)chat=Object.values(state.conversations).findLast(c=>
-          c.app===row.id&&c.org===row.org&&c.member===identity.member);
+          c.app===row.id&&c.org===row.org&&c.member===identity.member&&!formerSite(c,row));
         if(!chat){
           const id=randomUUID();
           chat={id,app:row.id,org:row.org,member:identity.member,parent:data.parent,messages:[],assignedTo:null};
@@ -258,6 +261,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
       .filter(c=>authorized(account,c)&&hasActivity(c)).map(c=>({
         id:c.id,app:c.app,assigned:c.assignedTo===account.id,claimed:Boolean(c.assignedTo),closed:Boolean(c.closed),
         humanRequested:Boolean(c.humanRequested),reception:reception(c),takeoverReason:reason(c),
+        ...(formerSite(c)?{formerSite:true}:{}),
         ...(c.trial?{hasTrial:true,trialPending:trialPending(c)}:{}),
         autoOnly:Boolean(apps.get(c.app)?.managed&&!needsHuman(c)),
         unread:(!apps.get(c.app)?.managed||needsHuman(c))?c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length:0
@@ -269,7 +273,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
   const chat=lookup(state.conversations,id);
   if(!account){
     if(chat?.member){
-      const row=apps.get(chat.app), identity=await memberIdentity(req,row);
+      const row=apps.get(chat.app);
+      if(formerSite(chat,row))return memberError(res,401);
+      const identity=await memberIdentity(req,row);
       if(identity.status)return memberError(res,identity.status);
       if(row.org!==chat.org||identity.member!==chat.member)return memberError(res,401);
     }else{
@@ -284,7 +290,10 @@ async function dispatch(req,res,path,data,assistantOptions) {
     }
   }
   if (!chat || (account && !authorized(account,chat))) return apiError(res,403,'Not a conversation member');
-  if(method==='POST'&&action!=='seen'&&!appActive(chat))return apiError(res,410,'Application unavailable');
+  const retired=formerSite(chat);
+  const internalOnly=Boolean(account&&retired&&apps.get(chat.app)?.enabled);
+  if(method==='POST'&&action!=='seen'&&!appActive(chat)&&!(internalOnly&&internalActions.has(action)))
+    return apiError(res,410,'Application unavailable');
   if (account && chat.assignedTo && chat.assignedTo!==account.id) return apiError(res,403,'Another agent is handling this conversation');
   if (method==='POST' && action==='take' && account) {
     if (chat.closed&&!trialPending(chat)) return apiError(res,409,'Conversation ended');
@@ -300,7 +309,8 @@ async function dispatch(req,res,path,data,assistantOptions) {
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account,apps.get(chat.app)?.managed)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
-    humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat),
+    humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat)&&!internalOnly,
+    ...(account&&retired?{formerSite:true}:{}),
     ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp),
       pending:trialPending(chat),archived:chat.trial.archived??null,owner:chat.assignedTo,
       canFollow:!chat.closed||chat.messages.some(m=>m.role==='agent'),
@@ -424,7 +434,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
         if(identity.status||identity.scope!==chat.guestScope)return guestError(res,identity.status??401);
       }
       if(!account&&chat.member&&apps.get(chat.app)?.managed){
-        const row=apps.get(chat.app), identity=await memberIdentity(req,row);
+        const row=apps.get(chat.app);
+      if(formerSite(chat,row))return memberError(res,401);
+      const identity=await memberIdentity(req,row);
         if(identity.status||identity.member!==chat.member)return memberError(res,identity.status??401);
       }
       const active=lookup(state.conversations,id);
@@ -457,20 +469,26 @@ async function dispatch(req,res,path,data,assistantOptions) {
       if(!account&&reception(active)==='assistant'){
         const language=data.language==='sw'?'sw':'en';
         const query={language,question:message.text};
-        const registration=apps.get(active.app), revision=registration?.knowledgeEpoch;
+        const registration=apps.get(active.app), gate=registration?.autoReplyGate??0;
         let selected=await decideReply(eligibleEvidence(active,query),assistantOptions);
         const allowed=!active.guestScope||(await guestIdentity(req,apps.get(active.app))).scope===active.guestScope;
         const current=lookup(state.conversations,id);
         if(allowed&&lookup(state.guests,token)===id&&current&&reception(current)==='assistant'&&
-          (!registration.managed||apps.get(active.app)?.knowledgeEpoch===revision)){
+          (!registration.managed||(apps.get(active.app)?.autoReplyGate??0)===gate)){
           // Reopen the catalog immediately before the synchronous commit.
           // Compare the evidence for this same question, scope and language.
           if(selected.kind==='answer'){
             const fresh=eligibleEvidence(current,query);
             const e=fresh[0];
-            if(fresh.length!==1||e.id!==selected.entryId||e.language!==language||
-               e.answer!==selected.text||e.source!==selected.source||e.version!==selected.version)
+            if(fresh.length!==1||e.id!==selected.entryId||e.language!==language){
               selected={kind:'fallback'};
+            }else if(registration.managed){
+              // The selector chose this entry, not its wording. Use only
+              // the currently published matching snapshot of the same entry.
+              selected={kind:'answer',entryId:e.id,text:e.answer,source:e.source,version:e.version};
+            }else if(e.answer!==selected.text||e.source!==selected.source||e.version!==selected.version){
+              selected={kind:'fallback'};
+            }
           }
           const answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
             text:selected.text??fallbackText[language],replyTo:message.id};

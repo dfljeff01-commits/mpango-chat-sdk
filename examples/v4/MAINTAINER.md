@@ -107,3 +107,17 @@ package contains no credentials, state, dependencies, browser profile or run
 logs. Keep the exact-candidate MJ and Lee results separate. CTO reruns on
 native Windows; Linux tests do not establish native, real-device, real-host
 or first-time-person readiness. No merge or deployment is implied.
+
+### After moving a website
+
+Use **Usage and work queue** to distinguish the recorded website on each
+conversation and dated event. The application ID stays the same. Current
+authorized seats can accept old waiting work, review its original history,
+transfer it, end it, and archive a closed pending trial with a reason.
+Those actions do not send a reply, mark a trial followed up, or move its
+history to the corrected website. Unassigned old cases remain available
+to the current receiving group; already assigned work follows the routing
+change. The old visitor channel is unavailable; leave existing support on
+both sites. Restart and repeat the authorized inbox review if the work was
+already stranded before installing the repair. Do not edit state or restore
+the old origin just to close its remaining work.

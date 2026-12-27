@@ -22,3 +22,10 @@ Use brand preview before publishing. Restore an earlier version if needed.
 To stop reception, check outstanding work first, then disable the app and
 ask the developer to remove the embed. Existing records remain with the
 legitimate seats. [Host instructions](INTEGRATE.md)
+
+When you correct a website address, the old work is marked **Previous site,
+internal handling only**. Use its inbox link to accept, hand over, close, or
+archive it with a reason. Do not promise a reply on the old site. A new
+visitor at the corrected site starts a separate conversation. If a published
+knowledge entry changes while the first question is being processed, the
+assistant uses the current valid matching evidence or offers human help.

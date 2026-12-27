@@ -161,6 +161,7 @@ async function showUsage(){
       const row=el('li',c.app+' · '+c.id+' · '+
         (c.waiting?'Waiting for an agent':c.accepted?'Accepted by an agent':'No assigned agent')+' · '+c.unread+' unread visitor messages'+
         (c.closed?' · Chat ended':'')+
+        (c.source?' · Website: '+c.source:'')+(c.formerSite?' · Previous site, internal handling only':'')+
         (c.trial?' · Trial submitted · '+(c.archived?'Archived: '+reasons[c.archived.reason]+' by '+c.archived.agentId:
           c.followedUp?'Marked followed up':'Not marked followed up')+' · Last handled (UTC): '+(c.handledAt??'Not recorded'):'')+
         (c.replied?' · Replied in chat · '+(c.displayed?'Latest reply shown in chat':'Latest reply not yet shown'):' · No agent reply yet')+
@@ -174,7 +175,13 @@ async function showUsage(){
     output.append(queue.children.length?queue:el('p','No active conversations for this selection.'));
     const history=el('details'), heading=el('summary','Event details for selected dates ('+data.events.length+')');
     const list=el('ul');list.setAttribute('aria-label','Usage events');
-    for(const event of data.events)list.append(el('li',event.at+' · '+event.app+' · '+event.conversation+' · '+(event.type==='archives'?'Inquiry archived':metrics[event.type][0])));
+    for(const event of data.events){
+      const entry=el('li'), label=el('span',event.at+' · '+event.app+' · '+event.conversation+' · '+
+        (event.type==='archives'?'Inquiry archived':metrics[event.type][0]));
+      entry.append(label);
+      if(event.source)entry.append(' · '+event.source);
+      list.append(entry);
+    }
     history.append(heading,data.events.length?list:el('p','No recorded activity on these dates.'));
     output.append(history);
   }catch(err){

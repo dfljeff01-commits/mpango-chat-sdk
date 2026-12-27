@@ -297,7 +297,7 @@ import {existsSync, writeFileSync} from 'node:fs';
 import {setTimeout as delay} from 'node:timers/promises';
 startInbox({assistantTimeoutMs:6000,infer:async({candidates,signal})=>{
   const only=candidates[0];
-  if(only?.source==='English held fixture'){
+  if(/held(?:-[0-9]+)? fixture/.test(only?.source??'')){
     writeFileSync(${JSON.stringify(mark)},'started');
     while(!signal.aborted&&!existsSync(${JSON.stringify(release)}))await delay(15);
   }
@@ -447,9 +447,196 @@ startInbox({assistantTimeoutMs:6000,infer:async({candidates,signal})=>{
   assert.equal(await readFile(mark,'utf8'),'started');
   await button(w,'Withdraw knowledge entry').click();await status(w,'Knowledge withdrawn.');
   await writeFile(release,'continue');
-  await ask(wp,wf,'Dispatch time');
   await wf.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).waitFor();
+  const first=Object.values((await disk()).conversations).find(c=>c.app==='willow_help');
+  assert.equal(first.messages.filter(m=>m.text==='Dispatch time').length,1);
+  assert.equal(first.messages.filter(m=>m.replyTo===first.messages.find(v=>v.text==='Dispatch time').id).length,1);
+  await ask(wp,wf,'Dispatch time');
+  await wf.getByText('I don’t have a reliable answer. You can ask a human agent.',{exact:true}).nth(1).waitFor();
   const willowThread=Object.values((await disk()).conversations).find(c=>c.app==='willow_help');
   assert.equal(willowThread.messages.some(m=>m.text===held[3]),false);
   assert.equal(willowThread.queuedAt,undefined);
+
+  // Each visit sends exactly one question. The selector is held while a shop
+  // admin edits its catalog using the same ordinary workflow as the guide.
+  const heldCase=['race-held','Which pickup counter?','Pickup counter','Use the sample blue counter.',
+    'Nichukue kaunta ipi?','Kaunta ya kuchukua','Tumia kaunta ya bluu ya mfano.'];
+  const waits=[
+    ['en','irrelevant'],['sw','irrelevant'],['en','withdraw'],['sw','withdraw'],
+    ['en','conflict'],['sw','conflict'],['en','revise'],['sw','revise'],['en','disabled']
+  ];
+  for(const [index,[lang,change]] of waits.entries()){
+    for(const f of [mark,release])await rm(f,{force:true});
+    const item=[...heldCase];item[0]='held-'+index;
+    item[1]+=' '+index;item[2]+=' '+index;item[4]+=' '+index;item[5]+=' '+index;
+    await draft(w,item);await publish(w);
+    const visitor=await page(b,other), frame=await open(visitor);
+    await frame.locator('#language').selectOption(lang);
+    const query=item[lang==='en'?2:5];
+    const answerIndex=lang==='en'?3:6;
+    let expected=item[answerIndex],version=1;
+    await ask(visitor,frame,query);
+    for(let n=0;n<100&&!await readFile(mark,'utf8').catch(()=>null);n++)await new Promise(r=>setTimeout(r,25));
+    assert.equal(await readFile(mark,'utf8'),'started');
+    if(change==='withdraw'){
+      await button(w,'Withdraw knowledge entry').click();await status(w,'Knowledge withdrawn.');
+    }else if(change==='revise'){
+      const revision=[...item];revision[answerIndex]=expected+' Updated.';
+      expected=revision[answerIndex];version=2;
+      await draft(w,revision,true);await publish(w);
+    }else if(change==='disabled'){
+      await button(w,'Disable local assistant').click();await status(w,'Local assistant disabled. Human reception remains.');
+      await button(w,'Enable local assistant').click();await status(w,'Local assistant enabled for this app.');
+    }else{
+      const extra=[...item];extra[0]='edit-'+index;extra[1]='A distinct question '+index;extra[4]='Swali tofauti '+index;
+      extra[3]='A separate answer.';extra[6]='Jibu tofauti.';
+      if(change==='irrelevant'){extra[2]='Unrelated EN '+index;extra[5]='Unrelated SW '+index;}
+      await draft(w,extra);await publish(w);
+    }
+    await writeFile(release,'continue');
+    const current=async()=>Object.values((await disk()).conversations).find(c=>c.messages.some(m=>m.text===query));
+    if(change==='disabled'){
+      // The obsolete question remains saved; the old automatic reply is not
+      // revived by switching the application back on.
+      await visitor.waitForTimeout(550);
+      assert.deepEqual((await current()).messages.map(m=>m.role),['visitor']);
+    }else{
+      const fallback=lang==='en'?'I don’t have a reliable answer. You can ask a human agent.':
+        'Sina jibu la kuaminika. Unaweza kuomba msaada wa mhudumu.';
+      const stillValid=['irrelevant','revise'].includes(change);
+      if(stillValid)await verifyAnswer(frame,expected,new RegExp((lang==='en'?'English':'Kiswahili')+' '+item[0]+String.raw` fixture \(v${version}\)`));
+      else await frame.getByText(fallback,{exact:true}).waitFor();
+      const c=await current();assert.deepEqual(c.messages.map(m=>m.role),['visitor','assistant']);
+      assert.equal(c.messages[1].text,stillValid?expected:fallback);
+      assert.equal(c.messages[1].replyTo,c.messages[0].id);
+      assert.equal(c.queuedAt,undefined);
+    }
+    await visitor.close();
+  }
+});
+
+test('managed website move leaves three old conversations actionable without moving visitor history',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'routing-repair-')),file=join(d,'state.json');
+  const paths=[join(d,'before'),join(d,'after')];
+  for(const p of paths)await writeFile(p,'');
+  const prior='http://127.0.0.1:4201',next='http://127.0.0.1:4203';
+  const env={CHAT_STATE_FILE:file,CHAT_SETUP:'1'};
+  const boot=()=>start(t,root,'server/inbox/serve.mjs',[],service+'/setup',env);
+  let s=await boot();
+  const host=await start(t,root,'examples/setup/host.mjs',[paths[0],'',paths[1]],prior);
+  const b=await launch();
+  t.after(async()=>{await b.close();await Promise.all([s.p,host.p].map(stop));await rm(d,{recursive:true,force:true});});
+  const disk=async()=>JSON.parse(await readFile(file,'utf8'));
+  const button=(p,name)=>p.getByRole('button',{name,exact:true});
+  const notice=(p,text)=>p.locator('#notice').getByText(text,{exact:true}).waitFor();
+  const admin=async()=>{
+    const a=await page(b,service+'/setup');
+    await a.getByLabel('Administrator code').fill((await disk()).setupAdmins.alder);
+    await button(a,'Sign in to setup').click();
+    await a.getByRole('heading',{name:'Shop: alder'}).waitFor();
+    return a;
+  };
+  let a=await admin();
+  for(const [l,v] of [['Application name','Alder delivery desk'],['App ID','desk'],['Site origin',prior]])await a.getByLabel(l).fill(v);
+  await a.getByLabel('Receiving group').selectOption('alder-care');
+  await a.getByLabel('Backup agent').selectOption('alder-orders');
+  await a.getByLabel('Offer trial inquiries in chat').check();
+  await button(a,'Create preview').click();await notice(a,'Preview created. Review the details before enabling.');
+  await button(a,'Enable application').click();await button(a,'Disable application').waitFor();
+  const snippet=await a.getByLabel('HTML snippet').inputValue();
+  for(const p of paths)await writeFile(p,snippet);
+  const seat=async id=>signIn(b,(await disk()).accounts.find(x=>x.id===id).code);
+  let first=await seat('alder-care');
+  const pick=(p,id)=>p.locator('#c-'+id).getByRole('button').click();
+  async function trial(question){
+    const p=await page(b,prior),f=await open(p);
+    await ask(p,f,question);
+    await button(f,'Ask about a trial').click();await button(f,'Review request').click();await button(f,'Confirm request').click();
+    await f.getByText(/Trial inquiry received/).waitFor();
+    const c=Object.values((await disk()).conversations).find(x=>x.messages.some(m=>m.text===question));
+    return {p,f,c};
+  }
+  const assigned=await trial('Already assigned on the first site.');
+  await reply(first,'alder_desk','Already assigned on the first site.','Original reply on the first site.');
+  await assigned.p.bringToFront();await assigned.f.getByText('Original reply on the first site.',{exact:true}).waitFor();
+  const closed=await trial('Closed and still pending on the first site.');
+  await pick(first,closed.c.id);await button(first,'Accept conversation').click();
+  await button(first,'End conversation').click();await first.getByText('Conversation ended.',{exact:true}).last().waitFor();
+  const waiting=await trial('Still waiting on the first site.');
+  const route=async(origin,primary,relief)=>{
+    await button(a,'Edit routing and website').click();
+    await a.getByLabel('Website address').fill(origin);
+    await a.getByLabel('Primary seat').selectOption(primary);await a.getByLabel('Relief seat').selectOption(relief);
+    await button(a,'Save routing').click();await notice(a,'Routing saved. The application ID and snippet did not change.');
+  };
+  await route(prior,'alder-orders','alder-care');
+  await route(next,'alder-care','alder-orders');
+  assert.equal(await a.getByLabel('HTML snippet').inputValue(),snippet);
+  await stop(s.p);s=await boot();a=await admin();
+  first=await seat('alder-care');
+  const refresh=async()=>{
+    if(!await a.locator('#usage').isVisible())await button(a,'Usage and work queue').click();
+    await button(a,'Refresh usage').click();
+    return a.locator('#usage-data');
+  };
+  let report=await refresh();
+  await report.getByText('Closed chat inquiries still pending: 1',{exact:true}).waitFor();
+  const link=report.getByRole('listitem').filter({hasText:waiting.c.id}).getByRole('link',{name:'Open in agent inbox'});
+  const waitingURL=new URL(await link.getAttribute('href'),service);
+  assert.equal(waitingURL.searchParams.get('conversation'),waiting.c.id);
+  await first.goto(waitingURL.href);
+  await first.getByText('Selected '+waiting.c.id,{exact:true}).waitFor();
+  await button(first,'Accept conversation').click();
+  await first.getByText('Visitor: Still waiting on the first site.',{exact:true}).waitFor();
+  assert.equal(await button(first,'Send reply').isVisible(),false);
+  for(const id of [waiting.c.id,assigned.c.id,closed.c.id]){
+    await pick(first,id);
+    if(id===assigned.c.id)await first.getByText(/Original reply on the first site/).waitFor();
+    await first.getByLabel('Transfer to').selectOption('alder-orders');
+    await button(first,id===closed.c.id?'Transfer inquiry':'Transfer conversation').click();
+  }
+  const second=await seat('alder-orders');
+  const archiveResponses=[];
+  await second.route(service+'/api/conversation/*/trial-archive',async route=>{
+    const one=await route.fetch(),repeat=await route.fetch();
+    archiveResponses.push([one.status(),repeat.status()]);
+    assert.deepEqual(await one.json(),await repeat.json());
+    await route.fulfill({response:one});
+  });
+  for(const id of [waiting.c.id,assigned.c.id,closed.c.id]){
+    await pick(second,id);
+    if(id!==closed.c.id){
+      await button(second,'End conversation').click();
+      await second.getByText('Conversation ended.',{exact:true}).last().waitFor();
+    }
+    await second.getByLabel('Archive reason').selectOption('no_reply_channel');
+    await button(second,'Archive inquiry').click();
+    await second.getByText(/Archived inquiry .*alder-orders.*no reply channel/).waitFor();
+  }
+  assert.deepEqual(archiveResponses,[[200,200],[200,200],[200,200]]);
+  report=await refresh();await report.getByText('Archived in selected dates: 3',{exact:false}).waitFor();
+  assert.deepEqual(await report.locator('dd:nth-of-type(odd)').allTextContents(),['3','3','3','0']);
+  const archivedEvents=report.getByRole('list',{name:'Usage events'}).locator('li').filter({hasText:'Inquiry archived'});
+  await report.locator('summary').click();
+  assert.equal(await archivedEvents.count(),3);
+  for(const text of await archivedEvents.allTextContents())assert.match(text,/^\d{4}-\d{2}-\d{2}T.*Inquiry archived · http:\/\/127\.0\.0\.1:4201$/);
+  for(const c of [waiting,assigned,closed]){
+    assert.equal((await disk()).conversations[c.c.id].parent,prior);
+    assert.equal((await disk()).conversations[c.c.id].trial.followedUp,undefined);
+  }
+  const snapshot=(await disk()).conversations;
+  assert.equal(snapshot[assigned.c.id].messages.find(m=>m.role==='agent').agentId,'alder-care');
+  await waiting.p.reload();await waiting.p.locator('mpango-chat-host .retry').waitFor();
+  const p=await page(b,next),f=await open(p);
+  await ask(p,f,'New website still receives ordinary work.');
+  const saved=(await disk()).conversations;
+  const newEntry=Object.values(saved).find(c=>c.parent===next);
+  assert.equal(newEntry.messages.length,1);
+  report=await refresh();await report.getByText('Waiting for an agent now: 1',{exact:true}).waitFor();
+  assert.deepEqual(await report.locator('dd:nth-of-type(odd)').allTextContents(),['4','4','3','0']);
+  const newTask=report.getByRole('listitem').filter({hasText:newEntry.id});
+  assert.match(await newTask.textContent(),/Website: http:\/\/127\.0\.0\.1:4203/);
+  assert(!((await newTask.textContent()).includes('Previous site')));
+  await stop(s.p);s=await boot();
+  assert.deepEqual((await disk()).conversations,saved);
 });

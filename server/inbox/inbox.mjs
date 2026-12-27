@@ -24,6 +24,7 @@ const sw={
   "Replies are only in this chat. No outside contact.":"Majibu ni hapa tu. Hakuna mawasiliano ya nje.",
   "Archive not confirmed. Try again.":"Uhifadhi haujathibitishwa. Jaribu tena.",
   "Conversation not available under this sign-in.":"Mazungumzo hayapatikani kwa akaunti hii.",
+  "Previous site: internal handling only. Replies are unavailable.":"Tovuti ya awali: shughulikia ombi ndani tu. Huwezi kutuma majibu.",
   "Follow-up not confirmed. Try again.":"Ufuatiliaji haujathibitishwa. Jaribu tena.",
   "Language":"Lugha", "Demo sign-in code":"Msimbo wa kuingia wa onyesho", "Sign in":"Ingia",
   "Sign out":"Ondoka", "Conversations":"Mazungumzo", "No conversation selected":"Hakuna mazungumzo yaliyochaguliwa",
@@ -199,7 +200,7 @@ async function refresh() {
     if (!busy) accepted=active.assigned;
     el('accept').hidden=accepted||active.claimed||(active.closed&&!active.trialPending);
     el('accept').textContent=tr(active.closed?'Take trial review':'Accept conversation');
-    el('reply').hidden=!accepted||active.closed;
+    el('reply').hidden=!accepted||active.closed||active.formerSite===true;
     el('actions').hidden=!accepted||active.closed;
     if (!active.assigned) {
       el('trial-case').hidden=true;
@@ -212,9 +213,10 @@ async function refresh() {
       return;
     }
     const id=active.id;
-    const {messages,recipients,closed,transfers,takeoverReason,trial,appDisabled}=await api(thread(id));
+    const {messages,recipients,closed,transfers,takeoverReason,trial,appDisabled,formerSite}=await api(thread(id));
     if (selected!==id || token!==activeToken) return;
-    threadStatus(closed?'Conversation ended.':transfers?'Conversation transferred.':'');
+    threadStatus(closed?'Conversation ended.':formerSite?'Previous site: internal handling only. Replies are unavailable.':transfers?'Conversation transferred.':'');
+    if(formerSite)el('reply').hidden=true;
     showReason(takeoverReason==='visitor_request'?'Human support requested.':takeoverReason==='agent_takeover'?'Agent took over.':'');
     el('trial-case').hidden=!trial;
     el('actions').hidden=appDisabled||(closed&&!(trial?.pending&&recipients.length));
@@ -227,11 +229,11 @@ async function refresh() {
       el('trial-details').textContent=tr('Trial source')+': '+trial.source+' · '+tr('Trial topic')+': '+tr(topic);
       el('trial-followed').hidden=!trial.followedUp;
       el('trial-followed').textContent=tr('Followed up');
-      el('trial-follow').hidden=appDisabled||!trial.pending||!trial.canFollow;
+      el('trial-follow').hidden=appDisabled||formerSite||!trial.pending||!trial.canFollow;
       el('trial-owner').textContent=tr('Owner')+': '+trial.owner+' · '+tr('Last handled (UTC)')+': '+(trial.handledAt??tr('Not recorded'));
       el('trial-next').textContent=tr(closed&&trial.pending?
-        (trial.canFollow?'Chat is closed. Review the prior reply, transfer this inquiry, or archive with a reason. No outside contact.':'Chat is closed. Transfer this inquiry or archive with a reason. No outside contact.'):
-        'Replies are only in this chat. No outside contact.');
+        (trial.canFollow&&!formerSite?'Chat is closed. Review the prior reply, transfer this inquiry, or archive with a reason. No outside contact.':'Chat is closed. Transfer this inquiry or archive with a reason. No outside contact.'):
+        formerSite?'Previous site: internal handling only. Replies are unavailable.':'Replies are only in this chat. No outside contact.');
       const archived=el('trial-archived');
       archived.hidden=!trial.archived;
       if(trial.archived)archived.textContent=tr('Archived inquiry')+' · '+trial.archived.agentId+' · '+trial.archived.at+' · '+tr(archiveReasons[trial.archived.reason]);

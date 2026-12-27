@@ -108,6 +108,7 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     if(action==='toggle'){
       if(typeof enabled!=='boolean')return apiError(res,400,'Choose Enable or Disable.');
       updated.assistant=enabled;
+      if(enabled!==(own.assistant===true))updated.autoReplyGate=(own.autoReplyGate??0)+1;
     }else{
       if(typeof entryId!=='string'||!/^[a-z][a-z0-9-]{2,23}$/.test(entryId))return apiError(res,400,'Use a 3–24 character entry ID.');
       let entry=entries.find(x=>x.id===entryId);
@@ -137,7 +138,6 @@ export async function setup(req,res,path,{json,body,apiError,query}){
         entry.versions=entry.versions.slice(-20);
       }
     }
-    if(action!=='draft')updated.knowledgeEpoch=(own.knowledgeEpoch??0)+1;
     mutate(next=>{next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;});
     mountManaged(updated);
     return json(res,200,view(updated));
@@ -157,6 +157,7 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     const moved=Object.values(state.conversations).filter(c=>c.app===id&&c.org===org&&openWork(c)&&
       c.assignedTo&&(!permitted.has(c.assignedTo)||(own.team!==team&&c.assignedTo===own.team)));
     const updated={...own,origin,team,backup,routingRevision:revision+1,
+      ...(origin!==own.origin?{autoReplyGate:(own.autoReplyGate??0)+1}:{}),
       routingHistory:[...(own.routingHistory??[]),{at,actor,from:{origin:own.origin,team:own.team,backup:own.backup??''},
         to:{origin,team,backup},handoffs:moved.map(c=>({id:c.id,from:c.assignedTo,to:team}))}].slice(-50)};
     mutate(next=>{
@@ -181,7 +182,7 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     if(typeof enabled!=='boolean')return apiError(res,400,'Choose Enable or Disable.');
     if(enabled===own.enabled)return json(res,200,view(own));
     const at=new Date().toISOString(), actor=org+' administrator';
-    const updated={...own,enabled,availabilityHistory:[...(own.availabilityHistory??[]),{enabled,at,actor}].slice(-50)};
+    const updated={...own,enabled,autoReplyGate:(own.autoReplyGate??0)+1,availabilityHistory:[...(own.availabilityHistory??[]),{enabled,at,actor}].slice(-50)};
     mutate(next=>{
       next.managedApps[next.managedApps.findIndex(a=>a.id===id)]=updated;
       if(!enabled)for(const c of Object.values(next.conversations).filter(c=>c.org===org&&c.app===id&&openWork(c)&&!c.assignedTo)){

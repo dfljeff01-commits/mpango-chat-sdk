@@ -30,7 +30,7 @@ export function usageReport(state,org,query){
     for(const [type,at] of Object.entries(records)){
       if(!at)continue;
       const n=Date.parse(at);
-      if(n>=from&&n<end){if(type==='archives')archivedInRange++;else counts[type]++;events.push({app:c.app,conversation:c.id,type,at});}
+      if(n>=from&&n<end){if(type==='archives')archivedInRange++;else counts[type]++;events.push({app:c.app,conversation:c.id,type,at,...(c.parent?{source:c.parent}:{})});}
     }
     const waiting=!c.closed&&!c.assignedTo&&needsHuman(c), trialToFollow=!c.closed&&trialPending(c);
     if(c.closed&&trialPending(c))closedPending++;
@@ -39,7 +39,7 @@ export function usageReport(state,org,query){
     // Keep open trial status visible after follow-up as well, without exposing text.
     if((c.closed&&!c.trial)||(!waiting&&!c.trial&&!c.assignedTo))continue;
     const reply=c.messages.findLast(m=>m.role==='agent');
-    tasks.push({id:c.id,app:c.app,waiting,trialToFollow,trial:Boolean(c.trial),closed:Boolean(c.closed),
+    tasks.push({id:c.id,app:c.app,...(c.parent?{source:c.parent,formerSite:c.parent!==row.origin}:{}),waiting,trialToFollow,trial:Boolean(c.trial),closed:Boolean(c.closed),
       ...(c.trial?{pending:trialPending(c),archived:c.trial.archived??null,
         handledAt:c.trial.archived?.at??c.trial.followedUp?.at??c.trial.lastAction?.at??null}:{}),
       accepted:Boolean(c.assignedTo),replied:Boolean(reply),followedUp:Boolean(c.trial?.followedUp),
