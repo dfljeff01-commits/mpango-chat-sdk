@@ -752,3 +752,87 @@ test('routing save recovery distinguishes rejection, lost acknowledgment, and st
     assert.deepEqual(await state(),[next,'alder-care','',3]);
   }finally{release();}
 });
+
+test('interleaved routing saves keep the current cards and read-only recovery scoped to each app',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'routing-cards-')),file=join(d,'state.json');
+  const boot=()=>start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:file});
+  let s=await boot();
+  const b=await launch();
+  t.after(async()=>{await b.close();await stop(s.p);await rm(d,{recursive:true,force:true});});
+  const a=await page(b,service+'/setup');
+  const read=async()=>JSON.parse(await readFile(file,'utf8'));
+  const origin='http://127.0.0.1:4201', siteA='http://127.0.0.1:4203', siteB='http://127.0.0.1:4206';
+  const button=(p,name)=>p.getByRole('button',{name,exact:true});
+  const card=name=>a.locator('article').filter({has:a.getByRole('heading',{name,exact:true})});
+  const global=text=>a.locator('#notice').getByText(text,{exact:false}).waitFor();
+  const status=(c,text)=>c.getByRole('note').filter({hasText:text}).waitFor();
+  const signin=async()=>{
+    await a.getByLabel('Administrator code').fill((await read()).setupAdmins.alder);
+    await button(a,'Sign in to setup').click();
+    await global('Signed in.');
+  };
+  const create=async(name,id)=>{
+    for(const [label,value] of [['Application name',name],['App ID',id],['Site origin',origin]])await a.getByLabel(label).fill(value);
+    await button(a,'Create preview').click();await card(name).waitFor();
+  };
+  const submit=async(c,site)=>{
+    await button(c,'Edit routing and website').click();
+    await c.getByLabel('Website address').fill(site);
+    await button(c,'Save routing').click();
+  };
+  const state=async id=>{
+    const row=(await read()).managedApps.find(app=>app.id==='alder_'+id);
+    return [row.origin,row.routingRevision??0,row.routingHistory?.length??0];
+  };
+  await signin();
+  await create('Orchard A','orcharda');
+  const ca=card('Orchard A'),cb=card('Orchard B');
+  await submit(ca,siteB);await global('Routing saved.');
+  assert.deepEqual(await state('orcharda'),[siteB,1,1]);
+  await create('Orchard B','orchardb');
+  let release,entered;
+  const held=new Promise(r=>{release=r;}), started=new Promise(r=>{entered=r;});
+  const posts=[];
+  await a.route(service+'/api/setup/routing',async route=>{
+    const {id}=route.request().postDataJSON();posts.push(id);
+    if(id==='alder_orcharda'){entered();await held;}
+    await route.continue();
+  });
+  try{
+    await submit(ca,siteA);await started;
+    await submit(cb,siteB);await global('Routing saved.');
+    await cb.getByText(/Routing version 1/).waitFor();
+    const [replacement]=await ca.elementHandles(); // This card was recreated by B's readback.
+    assert.equal(await ca.getByRole('button',{name:'Save routing',exact:true,includeHidden:true}).isDisabled(),true);
+    await a.route(service+'/api/setup/apps',route=>route.abort(),{times:1});
+    release();
+    await global('Could not check current routing.');
+    assert.equal(await replacement.evaluate(element=>element.isConnected),true);
+    assert.equal(await ca.getByRole('button',{name:'Reload current routing',exact:true,includeHidden:true}).isEnabled(),true,'current A card must not remain locked after read failure');
+    await status(ca,'Save acknowledged');
+    await status(cb,'Routing saved.');
+    assert.equal(await ca.getByRole('button',{name:'Save routing',exact:true,includeHidden:true}).isDisabled(),true);
+    assert.equal(await ca.getByRole('button',{name:'Reload current routing',exact:true,includeHidden:true}).isEnabled(),true);
+    assert.deepEqual(await state('orcharda'),[siteA,2,2]);
+    assert.deepEqual(await state('orchardb'),[siteB,1,1]);
+    await a.route(service+'/api/setup/apps',route=>route.abort(),{times:1});
+    await button(ca,'Reload current routing').click();
+    await status(ca,'Could not check current routing. Reload current routing before saving again.');
+    assert.deepEqual(posts,['alder_orcharda','alder_orchardb']);
+    await button(ca,'Reload current routing').click();
+    await status(ca,'Current routing: '+siteA);
+    await status(cb,'Routing saved.');
+    await ca.getByText(/Routing version 2/).first().waitFor();
+    await cb.getByText(/Routing version 1/).first().waitFor();
+    await button(ca,'Edit routing and website').click();
+    assert.equal(await ca.getByLabel('Website address').inputValue(),siteA);
+    assert.equal(await button(ca,'Save routing').isEnabled(),true);
+    assert.deepEqual(posts,['alder_orcharda','alder_orchardb']);
+  }finally{release();}
+  await stop(s.p);s=await boot();
+  await a.reload();await signin();
+  await ca.getByText(/Routing version 2/).waitFor();
+  await cb.getByText(/Routing version 1/).waitFor();
+  assert.deepEqual(await state('orcharda'),[siteA,2,2]);
+  assert.deepEqual(await state('orchardb'),[siteB,1,1]);
+});

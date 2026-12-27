@@ -123,7 +123,10 @@ already stranded before installing the repair. Do not edit state or restore
 the old origin just to close its remaining work.
 
 For consecutive website/routing edits, wait for the current save result.
-Look for the website, primary, relief, and routing version on the app card.
+Each app card shows its own save result, website, primary, relief, and
+routing version. While that app is saving, its controls are locked; other
+apps can still save. If one app's read fails, that card keeps its recovery
+button even if another app refreshed the list.
 If the save is not confirmed, compare the freshly read settings before taking
 any further action. If that read is unavailable, use **Reload current
 routing** before retrying. A lost response alone does not mean the write
