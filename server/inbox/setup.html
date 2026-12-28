@@ -14,18 +14,44 @@
 <section id="workspace" hidden>
 <h2 id="shop"></h2>
 <button id="logout">Sign out</button>
+<button type="button" id="guide-start">Start guided setup</button>
+<section id="guide" aria-labelledby="guide-title" hidden>
+<h3 id="guide-title" tabindex="-1">How do visitors use your website?</h3>
+<label>Website integration
+<select id="guide-kind">
+<option value="html">Plain HTML · public visitors, no sign-in</option>
+<option value="react">React · public visitors, no sign-in</option>
+<option value="member">Signed-in members · developer required</option>
+</select>
+</label>
+<p id="guide-next"></p>
+<button type="button" id="guide-origin">Use the blank practice page address</button>
+<button type="button" id="guide-exit">Exit guided setup</button>
+</section>
 <form id="create">
 <h3>Create an application</h3>
+<div id="create-fields">
 <label>Application name <input name="title" maxlength="80" required></label>
-<label>App ID <input name="slug" placeholder="shop-help" maxlength="30" required></label>
-<label>Site origin <input name="origin" placeholder="http://127.0.0.1:4201" required></label>
+<label>App ID <input name="slug" aria-describedby="create-slug-error" placeholder="shop-help" maxlength="30" required></label>
+<p id="create-slug-error" class="field-error" aria-live="polite" hidden></p>
+<label>Site origin <input name="origin" aria-describedby="create-origin-error" placeholder="http://127.0.0.1:4201" required></label>
+<p id="create-origin-error" class="field-error" aria-live="polite" hidden></p>
 <label>Receiving group <select name="team" required></select></label>
-<label>Backup agent (optional) <select name="backup"></select></label>
-<label>Support type <select name="supportMode"><option value="anonymous">Anonymous website</option><option value="member">Signed-in account help (manual only)</option></select></label>
+<label>Backup agent (optional) <select name="backup" aria-describedby="create-backup-error"></select></label>
+<p id="create-backup-error" class="field-error" aria-live="polite" hidden></p>
+<label id="support-mode-label">Support type <select name="supportMode"><option value="anonymous">Anonymous website</option><option value="member">Signed-in account help (manual only)</option></select></label>
 <p id="member-note" hidden>Ask the host developer to implement the server-side account verification contract before enabling. The exact site origin also identifies that local server. Anonymous history stays separate. No credentials belong in the snippet.</p>
 <label><input type="checkbox" name="trial"> Offer trial inquiries in chat</label>
 <label>Language <select name="locale"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
-<button>Create preview</button>
+</div>
+<section id="guide-review" aria-labelledby="guide-review-title" hidden>
+<h4 id="guide-review-title" tabindex="-1">Review before creating</h4>
+<p id="guide-summary"></p>
+<p id="guide-review-next"></p>
+<p>No application is saved until you confirm. The preview stays disabled.</p>
+<button type="button" id="guide-edit">Back to edit</button>
+</section>
+<button id="create-submit">Create preview</button>
 </form>
 <p>Copy the snippet to your own host. Preview and disabled apps do not accept new chats. Enable after reviewing the origin and receiving group. If the widget does not load, compare the browser’s exact origin with the one shown below; keep your existing support form available.</p>
 <button type="button" id="usage-open" aria-expanded="false" aria-controls="usage">Usage and work queue</button>

@@ -3,7 +3,90 @@ const notice=text=>{by('notice').textContent=text;};
 const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),editorSnapshots:new Map(),refreshTail:Promise.resolve()});
 let scope=session();
 const owns=owner=>owner===scope;
-const createForm=by('create');
+const createForm=by('create'), createSubmit=by('create-submit');
+const guideKind=by('guide-kind');
+const guideEntry=new URLSearchParams(location.search).get('guide')==='html';
+const guideCopy={
+  html:'Use the HTML snippet on a plain page. Keep its existing support link and form.',
+  react:'Use the React snippet from the preview. Ask your maintainer to add it to the React site.',
+  member:'Ask your host developer to verify signed-in accounts on the server before enabling. No anonymous fallback or trial inquiries.'
+};
+let guided=false, review=null;
+function fieldError(field,message=''){
+  const hint=by('create-'+field+'-error'), input=createForm.elements[field];
+  hint.textContent=message;hint.hidden=!message;
+  if(message)input.setAttribute('aria-invalid','true');else input.removeAttribute('aria-invalid');
+}
+function clearCreateErrors(){for(const field of ['slug','origin','backup'])fieldError(field);}
+function updateGuide(){
+  const kind=guideKind.value;
+  if(guided)createForm.elements.supportMode.value=kind==='member'?'member':'anonymous';
+  by('guide-next').textContent=guideCopy[kind];
+  by('guide-origin').hidden=kind!=='html';
+  showSupportMode();
+}
+function reviewMode(data=null){
+  review=data;
+  by('create-fields').hidden=Boolean(data);
+  by('guide-review').hidden=!data;
+  guideKind.disabled=Boolean(data);
+  by('guide-origin').disabled=Boolean(data);
+  createSubmit.textContent=!guided?'Create preview':data?'Confirm and create preview':'Review configuration';
+  if(!data){by('guide-summary').textContent='';by('guide-review-next').textContent='';return;}
+  by('guide-summary').textContent=[data.title,data.slug,data.origin,'Primary: '+data.team,
+    'Backup: '+(data.backup||'None'),data.locale==='sw'?'Kiswahili':'English',
+    data.trial==='on'?'Trial inquiries enabled':'No trial inquiries'].join(' · ');
+  by('guide-review-next').textContent=guideCopy[guideKind.value];
+  by('guide-review-title').focus();
+}
+function setGuide(active,{focus=false}={}){
+  if(active&&createForm.elements.supportMode.value==='member')guideKind.value='member';
+  guided=active;
+  by('guide').hidden=!active;
+  by('guide-start').hidden=active;
+  by('support-mode-label').hidden=active;
+  if(!active)guideKind.value='html';
+  reviewMode();
+  updateGuide();
+  if(focus)by(active?'guide-title':'guide-start').focus();
+}
+function resetCreate(){
+  createForm.reset();
+  clearCreateErrors();
+  setGuide(false);
+}
+function validateGuide(values,owner){
+  let origin;
+  try{origin=new URL(values.origin);}catch{}
+  if(!origin||origin.origin!==values.origin||origin.protocol!=='http:'||
+      origin.hostname!=='127.0.0.1'||!origin.port||origin.origin===location.origin)
+    return ['origin','Use the site address with its port, for example http://127.0.0.1:4198. Remove the path or trailing slash; do not use the setup page address.'];
+  if(!/^[a-z][a-z0-9_-]{2,29}$/.test(values.slug))
+    return ['slug','Use 3–30 lowercase letters, digits, hyphens or underscores. Start with a letter.'];
+  if(owner.appIds?.has(owner.org+'_'+values.slug))
+    return ['slug','That app ID is already in use. Enter a different ID.'];
+  if(values.backup&&values.backup===values.team)
+    return ['backup','Choose a different backup agent or select No backup.'];
+  return null;
+}
+function showCreateError(field,message){
+  reviewMode();
+  fieldError(field,message);
+  createForm.elements[field].focus();
+}
+by('guide-start').onclick=()=>{clearCreateErrors();setGuide(true,{focus:true});};
+by('guide-exit').onclick=()=>{if(!createSubmit.disabled){resetCreate();by('guide-start').focus();}};
+by('guide-edit').onclick=()=>{if(!createSubmit.disabled){reviewMode();createForm.elements.title.focus();}};
+by('guide-origin').onclick=()=>{
+  if(createSubmit.disabled||review)return;
+  createForm.elements.origin.value='http://127.0.0.1:4198';fieldError('origin');
+};
+guideKind.onchange=updateGuide;
+createForm.addEventListener('input',event=>{
+  const field=event.target.name;
+  if(['origin','slug','backup'].includes(field))fieldError(field);
+  if(field==='team')fieldError('backup');
+});
 function showSupportMode(){
   const member=createForm.elements.supportMode.value==='member';
   by('member-note').hidden=!member;
@@ -17,9 +100,8 @@ function signedOut(message){
   scope=session();
   previous.controller.abort();
   const form=by('create');
-  form.reset();
-  showSupportMode();
-  form.querySelector('button').disabled=false;
+  resetCreate();
+  createSubmit.disabled=false;
   form.elements.team.replaceChildren();
   form.elements.backup.replaceChildren();
   by('login').reset();
@@ -462,6 +544,7 @@ async function refreshApps(owner,beforeRender){
   if(!owns(owner))return;
   const apps=received.map(row=>confirmedEditors(owner,row));
   beforeRender?.(apps);
+  owner.org=org;owner.appIds=new Set(apps.map(row=>row.id));
   by('shop').textContent='Shop: '+org;
   const select=by('create').elements.team, saved=select.value;
   select.replaceChildren(...teams.map(team=>new Option(team,team)));
@@ -557,7 +640,7 @@ by('login').onsubmit=async e=>{
     if(!owns(owner))return;
     owner.token=result.token;
     await refresh(owner);
-    if(owns(owner)){by('workspace').hidden=false;form.hidden=true;notice('Signed in.');}
+    if(owns(owner)){by('workspace').hidden=false;form.hidden=true;notice('Signed in.');if(guideEntry)setGuide(true,{focus:true});}
   }catch(err){if(owns(owner))signedOut(err.message);}
   finally{if(owns(owner))button.disabled=false;}
 };
@@ -569,14 +652,39 @@ by('logout').onclick=()=>{
     body:'{}',signal:AbortSignal.timeout(2500)
   }).catch(()=>{});
 };
-by('create').onsubmit=async e=>{
+createForm.onsubmit=async e=>{
   e.preventDefault();
-  const owner=scope,form=e.currentTarget,button=form.querySelector('button');
-  if(!owner.token||button.disabled)return;
-  button.disabled=true;
+  const owner=scope,form=e.currentTarget;
+  if(!owner.token||createSubmit.disabled)return;
+  const data=Object.fromEntries(new FormData(form));
+  clearCreateErrors();
+  if(guided){
+    const issue=validateGuide(data,owner);
+    if(issue){showCreateError(...issue);return;}
+    if(!review||JSON.stringify(review)!==JSON.stringify(data)){reviewMode(data);return;}
+  }
+  const wasGuided=guided, kind=guideKind.value;
+  createSubmit.disabled=true;
   try{
-    await api(owner,'apps',Object.fromEntries(new FormData(form)));await refresh(owner);
-    if(owns(owner)){form.reset();showSupportMode();notice('Preview created. Review the details before enabling.');}
-  }catch(err){if(owns(owner))notice(err.message);}
-  finally{if(owns(owner))button.disabled=false;}
+    const saved=await api(owner,'apps',data);
+    if(!owns(owner))return;
+    owner.appIds?.add(saved.id);
+    resetCreate();
+    try{
+      await refresh(owner);
+      if(owns(owner))notice(wasGuided?'Preview created. '+guideCopy[kind]+' Keep the preview disabled until reviewed.':
+        'Preview created. Review the details before enabling.');
+    }catch(err){
+      if(owns(owner))notice('Preview created. The application list could not refresh. Sign in again to view the saved preview; do not create it again.');
+    }
+  }catch(err){
+    if(!owns(owner))return;
+    const field=!wasGuided?null:err.message.includes('already in use')?'slug':
+      err.message.includes('exact site origin')?'origin':err.message.includes('different backup agent')?'backup':null;
+    if(field)showCreateError(field,err.message);
+    else if(wasGuided&&!err.status){
+      reviewMode();
+      notice('Creation not confirmed. Sign out and sign in again to check your applications before trying again.');
+    }else notice(err.message);
+  }finally{if(owns(owner))createSubmit.disabled=false;}
 };

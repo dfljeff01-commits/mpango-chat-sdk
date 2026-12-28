@@ -1,10 +1,17 @@
 # New shop: get one human reply
 
 1. Use the practice shop administrator code at
-   `http://127.0.0.1:4184/setup`. Create an **Anonymous website** app with
-   your exact rehearsal origin, primary seat and relief seat. Leave trial
-   inquiries off unless you are ready to receive them.
-2. Copy the HTML snippet. Ask the host developer to put it in the practice
+   `http://127.0.0.1:4184/setup`, or follow the administrator link on the
+   blank practice page at `http://127.0.0.1:4198`. Choose **Start guided
+   setup** if the guide isn’t already open. Pick public HTML, public React,
+   or signed-in members. For the first practice run, choose plain HTML
+   and use the practice page address. For another site use its own exact
+   local origin (include the port, not the page path). Pick the primary and
+   optional, different backup agents and English or Kiswahili. Review,
+   then confirm to create a disabled preview. The original form is still
+   available. Signed-in member previews are manual only: involve the host
+   developer before enabling, and do not replace them with anonymous chat.
+2. For the plain HTML exercise, copy the HTML snippet. Ask the host developer to put it in the practice
    page, then enable your preview. Keep the existing support link.
 3. In a visitor tab, open chat and ask one fictional question. At
    `http://127.0.0.1:4184/inbox`, sign in with the correct seat, accept and
