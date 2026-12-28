@@ -7,7 +7,29 @@ production or customer data. See [merchant steps](MERCHANT.md) and [host steps](
 
 From the exact candidate checkout run `node examples/handoff/pack.mjs NEW_ABSOLUTE_DIRECTORY`.
 The parent must exist and the output must be new and outside the source.
-Run the following from that package. Start the local service on 4184 and,
+From the unpacked package, with Node.js 24 or later and a local browser:
+```sh
+node examples/v4/start.mjs
+```
+No npm install is needed for this plain HTML rehearsal. Leave this terminal
+open. It prints the local addresses and a new private rehearsal directory,
+not sign-in codes. The website maintainer opens the blank site on 4198 and
+edits its private `merchant.html` copy; the merchant uses setup on 4184 after
+the operator creates a fictional shop. See steps 1–4 below. Use the printed
+directory as `private` in the operator instructions. Record command-to-ready
+and fictional role preparation separately.
+
+Type `stop` and press Enter, or press Ctrl+C, to close both services. To keep
+the local setup and private page, explicitly run
+`node examples/v4/start.mjs --reuse "ABSOLUTE_PRINTED_DIRECTORY"`.
+Without `--reuse` a new independent directory is created. If either port is
+busy, stop the owning rehearsal from its original terminal and retry; the
+launcher does not stop it for you. Keep the private directory out of Git and
+do not use it for real data.
+
+### Optional manual startup
+
+Start the local service on 4184 and,
 in another terminal, serve the private HTML file on 4198 with
 `node examples/handover/host.mjs ABSOLUTE_PATH_TO_MERCHANT_HTML`.
 Keep track of that absolute path across terminals.
