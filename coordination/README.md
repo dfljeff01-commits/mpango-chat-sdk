@@ -1,4 +1,13 @@
-# MPANGO CHAT · V4 宿主表单与多应用保存
+# MPANGO CHAT · V4 商家编辑保护
+
+第 17 版沿用第 16 版两份已通过的交付，追加 `chat8-draft-r1`。查看 [Windows 复核和裁决](V4-EDIT-REVIEW.md) 与[已签名任务](queue.json)。
+
+- MJ 从工具返回的 WORK 开始。第一轮沿用 `ed4e1a2`，修复同页跨应用刷新清空未提交输入的问题。保留 107 项全量并添加针对性回归。
+- Lee 独立复跑原 99 项及新增普通业务用例，另测跨应用编辑和换店。按原分工单列 8 项。
+- Codex-L 按[原固定说明](https://github.com/dfljeff01-commits/mpango-chat-sdk/blob/a6a27c41928f1ada28053b8959b715573db38a38/coordination/CODEX-L.md)复核新候选。已完成上一轮的检查可用原控制目录重新轮询，不重复跑旧候选。只有本人已有写权限时才使用指定证据分支。否则保留本地脱敏报告请负责人转交。
+- 继续使用[原控制工具](https://github.com/dfljeff01-commits/mpango-chat-sdk/blob/e37f8516dbe1b6632500132f74be02556a2e5479/coordination/CLOUD.md)，沿用本人身份、错峰轮询和已有回执。完成后等待 CTO 终验，未开放 V5、真实接入或部署。
+
+## 第 15、16 版历史 · 宿主表单与多应用保存
 
 第 14 版 `chat7-save-r1` 保留 Lee 的 BLOCKED 回执。查看[复核、实测和分工裁决](V4-SAVE-REVIEW.md)。第 15 版在原 V4 上继续，未开启 V5。
 
