@@ -1,4 +1,19 @@
-# MPANGO CHAT · V4 已保存草稿的显示一致性
+# MPANGO CHAT · 第 19 版自助接入批次
+
+让新商家拿到演练包后，从启动到收到第一次人工回复，再到安全移除，都有一条可以独立完成的路径。基线为 [第 18 版已验候选](https://github.com/dfljeff01-commits/mpango-chat-sdk/commit/529dc76e4fd2b13a46f050ee30fab53932afda15)。
+
+**给 MJ、Lee、Codex-L**　按[批次接力说明](BATCH-19.md)恢复原控制副本，立即核签并轮询。工作内容只以本人在[签名队列](queue.json)收到的指令为准。旧的四次交付不重做。[第 18 版 Windows 验收](V4-SNAPSHOT-REVIEW.md)已归档。
+
+| 顺序 | 交付内容 | 决策 |
+| --- | --- | --- |
+| 1 · start | 在新目录启动客服和独立演练站 | Lee 验收后继续 |
+| 2 · guide | 商家按实际使用方式创建应用 | Lee 验收后继续 |
+| 3 · card | 交给网站维护者的一页接入说明 | Codex-L 集中复核前三项，Lee 同版验收 |
+| 4 · check | 未安装、未启用和加载问题的自查 | Lee 验收后继续 |
+| 5 · reply | 验证访客实际收到人工回复 | Lee 验收后继续 |
+| 6 · kit | 新站接入、移除、重接和历史包回退 | Codex-L 复核整批，Lee 同版验收 |
+
+## 第 18 版历史 · 已保存草稿的显示一致性
 
 第 18 版保留前三项回执，仅追加 `chat8-snapshot-r1`。查看 [Windows 复核及操作步骤](V4-DRAFT-REVIEW.md) 和[签名任务](queue.json)。
 
