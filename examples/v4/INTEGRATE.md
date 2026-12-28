@@ -1,5 +1,12 @@
 # Host developer: integrate, verify, and remove
 
+Ask the shop administrator to open the correct app in **Setup** and choose
+**Generate HTML instructions** or **Generate React instructions**. Copy or
+download the dated instructions. Check the app ID, registered origin, and
+enabled/preview status before installing. Reread the current settings and
+regenerate whenever the address or availability changes; a downloaded file
+is a snapshot, not a live status page.
+
 **Independent HTML.** Paste the generated script before the closing
 `</body>` in the practice page. Origin matching uses scheme, host and port,
 not a path. The original form, navigation and support link must still work.

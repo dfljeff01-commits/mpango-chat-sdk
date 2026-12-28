@@ -1,6 +1,6 @@
 const by=id=>document.getElementById(id);
 const notice=text=>{by('notice').textContent=text;};
-const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),editorSnapshots:new Map(),refreshTail:Promise.resolve()});
+const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),editorSnapshots:new Map(),refreshTail:Promise.resolve(),handoff:null,availability:new Set()});
 let scope=session();
 const owns=owner=>owner===scope;
 const createForm=by('create'), createSubmit=by('create-submit');
@@ -99,6 +99,7 @@ function signedOut(message){
   const previous=scope;
   scope=session();
   previous.controller.abort();
+  closeIntegration();
   const form=by('create');
   resetCreate();
   createSubmit.disabled=false;
@@ -121,7 +122,7 @@ async function api(owner,path,data){
   if(!owns(owner))throw Error('Setup session changed.');
   const headers=owner.token?{Authorization:'Bearer '+owner.token}:{};
   if(data)headers['Content-Type']='application/json';
-  const response=await fetch('/api/setup/'+path,{method:data?'POST':'GET',headers,
+  const response=await fetch('/api/setup/'+path,{method:data?'POST':'GET',headers,cache:'no-store',
     body:data&&JSON.stringify(data),signal:AbortSignal.any([owner.controller.signal,AbortSignal.timeout(2500)])});
   if(!owns(owner))throw Error('Setup session changed.');
   if(response.status===401&&owner.token){
@@ -503,6 +504,7 @@ function routingEditor(owner,row,teams){
     if(!owns(owner)||busy()||owner.routing.get(row.id)?.phase==='unverified'||editor.blocked())return;
     const wanted={id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))};
     editor.submitted();
+    invalidateIntegration(owner,row.id);
     show('busy','Saving routing…');
     let result, failure;
     try{result=await api(owner,'routing',wanted);}catch(err){failure=err;}
@@ -543,6 +545,9 @@ async function refreshApps(owner,beforeRender){
   const {org,teams,apps:received}=await api(owner,'apps');
   if(!owns(owner))return;
   const apps=received.map(row=>confirmedEditors(owner,row));
+  const handoff=owner.handoff;
+  if(handoff?.snapshot && handoff.snapshot.key!==integrationKey(apps.find(row=>row.id===handoff.id)))
+    invalidateIntegration(owner,handoff.id);
   beforeRender?.(apps);
   owner.org=org;owner.appIds=new Set(apps.map(row=>row.id));
   by('shop').textContent='Shop: '+org;
@@ -606,11 +611,15 @@ function appOverview(owner,row){
     el('p','Primary: '+row.team+' · Relief: '+(row.backup||'none')+' · Routing version '+(row.routingRevision??0)));
   const toggle=el('button',row.enabled?'Disable application':'Enable application');
   toggle.onclick=async()=>{
+    if(!owns(owner)||owner.availability.has(row.id))return;
+    invalidateIntegration(owner,row.id);
+    owner.availability.add(row.id);
     toggle.disabled=true;
     try{
       await api(owner,'availability',{id:row.id,enabled:!row.enabled});await refresh(owner);
       if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
-    }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
+    }catch(err){if(owns(owner))notice(err.message);}
+    finally{owner.availability.delete(row.id);if(owns(owner))toggle.disabled=false;}
   };
   overview.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
   const member=row.supportMode==='member';
@@ -626,8 +635,147 @@ function appOverview(owner,row){
     };
     overview.append(wrapper,copy);
   }
+  for(const kind of ['HTML','React']){
+    const handoff=el('button','Generate '+kind+' instructions');
+    handoff.type='button';
+    handoff.onclick=()=>void openIntegration(owner,row.id,kind);
+    overview.append(handoff);
+  }
   return overview;
 }
+// An export is an immutable, dated snapshot, never a live proof of configuration.
+function integrationKey(row){
+  return row?JSON.stringify([row.id,row.origin,row.locale,row.supportMode??'anonymous',row.enabled,
+    row.routingRevision??0,row.availabilityHistory?.at(-1)?.at??'',row.html,row.react]):null;
+}
+function integrationText(row,kind,now){
+  const member=row.supportMode==='member';
+  const status=row.enabled?'Enabled':'Preview / disabled';
+  const snippet=kind==='HTML'?row.html:[
+    'import { useMpangoChat } from "@mpango/chat-react";',
+    '',
+    'export function ShopHelp() {',
+    '  useMpangoChat('+JSON.stringify(row.react)+');',
+    '  return null;',
+    '}',
+    '// Import and render <ShopHelp /> once in the host root.'
+  ].join('\n');
+  return [
+    'MPANGO CHAT — local '+kind+' handoff',
+    'Snapshot only · '+now+' · routing version '+(row.routingRevision??0),
+    'Before installing, match the app ID, exact origin and current status in merchant Setup; regenerate if anything has changed.',
+    '',
+    'Application ID: '+row.id,
+    'Website origin: '+row.origin,
+    'Support: '+(member?'Signed-in members · manual support':'Public visitors · no sign-in'),
+    'Visitor language: '+(row.locale==='sw'?'Kiswahili':'English'),
+    'Status at export: '+status,
+    '',
+    '1. Install once on the separate local practice host. Keep its existing help link and form.',
+    ...(kind==='HTML'?['Put the following before </body> on the practice page.']:
+      ['In your React host, use React and add the bundled packages/react directory as a local @mpango/chat-react dependency.',
+       'Place this component in your host source, import it in your app, and render <ShopHelp /> once. Do not also paste the HTML script.']),
+    ...(member?[
+      'Member setup is not paste-only. Use a server-confirmed host session before mounting.',
+      'The host serves same-origin /saas/chat-session with only a short-lived opaque ticket; the separate server-side /chat-verify confirms the app and current member.',
+      'Revoke on sign-out or expiry. On same-page switches dispatch mpango:identity-changing before switching and mpango:identity-changed only after confirming the new account; or remove and remount the embed. Never fall back to anonymous chat.',
+      'Implement the server contract in examples/session/README.md before enabling. Never add secrets to the page.'
+    ]:[]),
+    '',
+    snippet,
+    '',
+    '2. Verify. In Setup, find '+row.id+' and compare the exact origin (scheme, host and port; no page path). Review before enabling. Preview or disabled apps cannot accept a new chat.',
+    'On the host, open the widget and check that the widget request uses this app ID. After enabling, send one fictional message; confirm a human reply in the visitor window. Try the original form and help link at narrow and wide widths.',
+    '',
+    '3. Remove. In Setup, check outstanding work and disable this application. '+(kind==='HTML'?'Remove the script from the host page.':'Unmount ShopHelp and remove its import.')+
+      ' Reload and verify there are no new CHAT requests and the original form, navigation and help still work.',
+    'This card is for local rehearsal only; it does not authorize a production installation.'
+  ].join('\n');
+}
+const integration=by('integration-card'), integrationContent=by('integration-content');
+const integrationStatus=by('integration-status'), integrationValue=by('integration-text');
+const integrationActions=['integration-copy','integration-download'].map(by);
+function integrationControls(locked){for(const button of integrationActions)button.disabled=locked;}
+function clearIntegration(message=''){
+  integrationValue.value='';
+  integrationContent.hidden=true;
+  integrationStatus.textContent=message;
+  integrationControls(true);
+}
+function closeIntegration(){
+  scope.handoff=null;
+  integration.hidden=true;
+  clearIntegration();
+}
+function invalidateIntegration(owner,id){
+  if(owns(owner)&&owner.handoff?.id===id){
+    owner.handoff=null;
+    clearIntegration('Settings may have changed. Generate a new card for the current application.');
+  }
+}
+function checkingIntegration(owner,id){
+  return owner.availability.has(id)||['busy','unverified'].includes(owner.routing.get(id)?.phase);
+}
+async function confirmedIntegration(owner,card){
+  if(checkingIntegration(owner,card.id))throw Error('Settings are being checked. Try again after the result is confirmed.');
+  const {apps}=await api(owner,'apps');
+  if(!owns(owner)||owner.handoff!==card)return null;
+  if(checkingIntegration(owner,card.id))throw Error('Settings are being checked. Try again after the result is confirmed.');
+  const row=apps.find(app=>app.id===card.id);
+  if(!row)throw Error('This application is no longer available.');
+  return row;
+}
+async function openIntegration(owner,id,kind){
+  if(!owns(owner))return;
+  const card={id,kind};
+  owner.handoff=card;
+  integration.hidden=false;
+  clearIntegration('Checking confirmed settings…');
+  by('integration-title').focus();
+  try{
+    const row=await confirmedIntegration(owner,card);
+    if(!row)return;
+    card.snapshot={key:integrationKey(row),text:integrationText(row,kind,new Date().toISOString())};
+    integrationValue.value=card.snapshot.text;
+    integrationContent.hidden=false;
+    integrationStatus.textContent='Dated snapshot for '+id+'. Settings are checked again before copying or downloading.';
+    integrationControls(false);
+  }catch(err){
+    if(owns(owner)&&owner.handoff===card)clearIntegration(err.message+' Generate a new card to retry.');
+  }
+}
+async function exportIntegration(download){
+  const owner=scope,card=owner.handoff;
+  if(!card?.snapshot||integrationActions.some(button=>button.disabled))return;
+  integrationControls(true);
+  try{
+    const row=await confirmedIntegration(owner,card);
+    if(!row)return;
+    if(card.snapshot.key!==integrationKey(row)){invalidateIntegration(owner,card.id);return;}
+    if(download){
+      const url=URL.createObjectURL(new Blob([card.snapshot.text],{type:'text/plain;charset=utf-8'}));
+      const link=el('a');
+      link.href=url;link.download='mpango-'+card.id+'-'+card.kind.toLowerCase()+'-snapshot.txt';
+      link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }else{
+      try{await navigator.clipboard.writeText(card.snapshot.text);}
+      catch{
+        if(owns(owner)&&owner.handoff===card){
+          integrationStatus.textContent='Clipboard unavailable. Use Download instructions to share the checked snapshot.';
+        }
+        return;
+      }
+    }
+    if(owns(owner)&&owner.handoff===card)integrationStatus.textContent=download?'Dated snapshot downloaded.':'Dated snapshot copied.';
+  }catch{
+    if(owns(owner)&&owner.handoff===card)invalidateIntegration(owner,card.id);
+  }finally{
+    if(owns(owner)&&owner.handoff===card)integrationControls(false);
+  }
+}
+by('integration-close').onclick=closeIntegration;
+by('integration-copy').onclick=()=>void exportIntegration(false);
+by('integration-download').onclick=()=>void exportIntegration(true);
 signedOut('');
 by('login').onsubmit=async e=>{
   e.preventDefault();

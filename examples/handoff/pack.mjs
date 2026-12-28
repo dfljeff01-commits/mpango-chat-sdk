@@ -19,7 +19,7 @@ const files=[
  'tests/delivery/handover.test.mjs','tests/delivery/bridge.test.mjs',
  ...['QUICKSTART.md','CTO-CHECKLIST.md','apps.json','knowledge.json','host.mjs','blank.html'].map(f=>'examples/handover/'+f),
  ...['MERCHANT.md','INTEGRATE.md','OPERATOR.md','verify.mjs'].map(f=>'examples/v3/'+f),
- 'tests/delivery/v3-final.test.mjs','tests/delivery/v4-final.test.mjs','tests/delivery/start.test.mjs','tests/delivery/collapse.test.mjs','tests/delivery/setup-guide.test.mjs',
+ 'tests/delivery/v3-final.test.mjs','tests/delivery/v4-final.test.mjs','tests/delivery/start.test.mjs','tests/delivery/collapse.test.mjs','tests/delivery/setup-guide.test.mjs','tests/delivery/integration-card.test.mjs',
  ...['MAINTAINER.md','MERCHANT.md','INTEGRATE.md','verify.mjs','start.mjs'].map(f=>'examples/v4/'+f),
  'tests/delivery/usage.test.mjs','tests/delivery/brand.test.mjs','tests/delivery/setup.test.mjs','examples/setup/README.md','examples/setup/access.mjs','examples/setup/host.mjs',
  'server/inbox/onboard.html','server/inbox/onboard-ui.mjs','server/inbox/usage.mjs','server/inbox/setup.css','server/inbox/setup.html','server/inbox/setup.mjs','server/inbox/setup-ui.mjs',
