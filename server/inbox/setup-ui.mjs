@@ -1,6 +1,6 @@
 const by=id=>document.getElementById(id);
 const notice=text=>{by('notice').textContent=text;};
-const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),refreshTail:Promise.resolve()});
+const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),editorSnapshots:new Map(),refreshTail:Promise.resolve()});
 let scope=session();
 const owns=owner=>owner===scope;
 const createForm=by('create');
@@ -91,12 +91,32 @@ function editorState(node,kind,version){
   return state;
 }
 const revision=(row,kind)=>row[kind+'Revision']??0;
+const editorFields={
+  brand:['brandRevision','brandDraft','brandHistory'],
+  knowledge:['knowledgeRevision','managedKnowledge','assistant']
+};
+// A list is one server snapshot, but each editor has its own revision.
+// Remember only confirmed editor data, never input, and never replace the
+// whole row with a mutation receipt: it may carry older routing or other data.
+function confirmedEditors(owner,row,kinds=['brand','knowledge']){
+  let known=owner.editorSnapshots.get(row.id);
+  if(!known){known={};owner.editorSnapshots.set(row.id,known);}
+  const current={...row};
+  for(const kind of kinds){
+    if(!known[kind]||revision(row,kind)>=revision(known[kind],kind)){
+      known[kind]=Object.fromEntries(editorFields[kind].map(key=>[key,row[key]]));
+    }
+    Object.assign(current,known[kind]);
+  }
+  return current;
+}
 const brandLabels={title:'Brand name',en:'English welcome',sw:'Kiswahili welcome',color:'Theme color',dock:'Dock direction'};
 function brandEditor(owner,initial,heading){
   let row=initial;
   const section=el('details'), summary=el('summary','Brand settings');
   section.append(summary);
   const editor=editorState(section,'brand',revision(row,'brand'));
+  editor.viewing=()=>section.open;
   function render(){
     const current=row.brandHistory.at(-1);
     heading.textContent=current.values.title;
@@ -144,8 +164,11 @@ function brandEditor(owner,initial,heading){
       const controls=[...section.querySelectorAll('button,input,select,textarea')];
       controls.forEach(c=>c.disabled=true);
       try{
-        row=await api(owner,'brand',{id:row.id,revision:row.brandRevision??0,action,...extra});
-        if(owns(owner)){editor.acceptVersion(revision(row,'brand'));render();summary.focus();notice(success);}
+        const saved=await api(owner,'brand',{id:row.id,revision:row.brandRevision??0,action,...extra});
+        if(owns(owner)){
+          row=confirmedEditors(owner,saved,['brand']);
+          editor.acceptVersion(revision(row,'brand'));render();summary.focus();notice(success);
+        }
       }catch(err){
         if(owns(owner)){controls.forEach(c=>c.disabled=false);updatePreview();active?.focus();notice(err.message);}
       }finally{editor.busy=false;}
@@ -246,6 +269,7 @@ function knowledgeEditor(owner,initial){
   section.append(open,panel);
   const makeButton=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
   const editor=editorState(section,'knowledge',revision(row,'knowledge'));
+  editor.viewing=()=>!panel.hidden;
   async function change(action,extra,text,id){
     if(editor.busy||!owns(owner)||editor.blocked())return;
     editor.busy=true;
@@ -253,7 +277,10 @@ function knowledgeEditor(owner,initial){
     controls.forEach(c=>c.disabled=true);
     try{
       const next=await api(owner,'knowledge',{id:row.id,revision:row.knowledgeRevision??0,action,...extra});
-      if(owns(owner)){row=next;editor.acceptVersion(revision(row,'knowledge'));render(id);notice(text);}
+      if(owns(owner)){
+        row=confirmedEditors(owner,next,['knowledge']);
+        editor.acceptVersion(revision(row,'knowledge'));render(id);notice(text);
+      }
     }catch(err){if(owns(owner))notice(err.message);}
     finally{editor.busy=false;controls.forEach(c=>c.disabled=false);}
   }
@@ -431,8 +458,9 @@ function refresh(owner,beforeRender){
   return next;
 }
 async function refreshApps(owner,beforeRender){
-  const {org,teams,apps}=await api(owner,'apps');
+  const {org,teams,apps:received}=await api(owner,'apps');
   if(!owns(owner))return;
+  const apps=received.map(row=>confirmedEditors(owner,row));
   beforeRender?.(apps);
   by('shop').textContent='Shop: '+org;
   const select=by('create').elements.team, saved=select.value;
@@ -448,7 +476,9 @@ async function refreshApps(owner,beforeRender){
   const list=by('apps');
   for(const row of apps){
     const current=owner.cards.get(row.id);
-    const preserve=current&&Object.values(current.editors).some(e=>e.keep());
+    const keep=(kind,editor)=>editor.keep()||
+      (editor.viewing?.()&&editor.version===revision(row,kind));
+    const preserve=current&&Object.entries(current.editors).some(([kind,editor])=>keep(kind,editor));
     if(!preserve){
       const next=appCard(owner,row,teams);
       if(current)current.card.replaceWith(next.card);else list.append(next.card);
@@ -463,13 +493,13 @@ async function refreshApps(owner,beforeRender){
         const next=makeEditor(kind,owner,row,teams,current.heading);
         editor.node.replaceWith(next.node);current.editors[kind]=next;
       };
-      if(editor.keep())editor.check(revision(row,kind),replace);
+      if(keep(kind,editor))editor.check(revision(row,kind),replace);
       else replace();
     }
   }
   const ids=new Set(apps.map(row=>row.id));
   for(const [id,entry] of owner.cards)if(!ids.has(id)){
-    entry.card.remove();owner.cards.delete(id);owner.routingViews.delete(id);
+    entry.card.remove();owner.cards.delete(id);owner.routingViews.delete(id);owner.editorSnapshots.delete(id);
   }
   return apps;
 }

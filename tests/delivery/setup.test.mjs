@@ -935,3 +935,125 @@ test('same-shop refresh preserves unsaved routing, brand and bilingual knowledge
   assert.equal((await app('B')).brandDraft,unchangedB.brandDraft);
   assert.deepEqual((await app('B')).managedKnowledge,unchangedB.managedKnowledge);
 });
+
+test('late application lists keep newer saved brand and bilingual knowledge without losing the routing change',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'setup-snapshot-')),file=join(d,'state.json');
+  const boot=()=>start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:file});
+  let s=await boot();
+  const b=await launch();
+  t.after(async()=>{await b.close();await stop(s.p);await rm(d,{recursive:true,force:true});});
+  const p=await page(b,service+'/setup');
+  const disk=async()=>JSON.parse(await readFile(file,'utf8'));
+  const origin='http://127.0.0.1:4201';
+  const btn=(c,name)=>c.getByRole('button',{name,exact:true});
+  const notice=(text)=>p.locator('#notice').getByText(text,{exact:false}).waitFor();
+  const view=id=>p.locator('article').filter({has:p.getByRole('heading',{name:'Snapshot '+id,exact:true})});
+  const idOf=id=>'alder_snapshot'+id.toLowerCase();
+  const row=async id=>(await disk()).managedApps.find(row=>row.id===idOf(id));
+  const sign=async()=>{
+    await p.getByLabel('Administrator code').fill((await disk()).setupAdmins.alder);
+    await btn(p,'Sign in to setup').click();await notice('Signed in.');
+  };
+  await sign();
+  for(const id of ['A','B']){
+    for(const [label,value] of [['Application name','Snapshot '+id],['App ID','snapshot'+id.toLowerCase()],['Site origin',origin]])await p.getByLabel(label).fill(value);
+    await btn(p,'Create preview').click();await view(id).waitFor();
+  }
+  const writes=[];p.on('request',q=>{
+    if(q.method()==='POST'&&/\/api\/setup\/(routing|brand|knowledge)$/.test(q.url()))
+      writes.push([q.url().split('/').at(-1),q.postDataJSON().id,q.postDataJSON().action??'save']);
+  });
+  const site=(port)=>'http://127.0.0.1:'+port;
+  async function routeSave(id,port){
+    const c=view(id);
+    await btn(c,'Edit routing and website').click();
+    await c.getByLabel('Website address').fill(site(port));await btn(c,'Save routing').click();
+  }
+  const welcome=c=>c.getByLabel('English welcome',{exact:true});
+  const brand=async c=>{
+    if(!await welcome(c).isVisible())await c.getByText('Brand settings',{exact:true}).click();
+  };
+  const knowledge=async c=>{
+    if(!await c.getByRole('combobox',{name:/Knowledge entry/}).isVisible())await btn(c,'Manage local knowledge').click();
+  };
+  async function saveBrand(c,text){
+    await welcome(c).fill(text);await btn(c,'Save draft').click();await notice('Draft saved.');
+  }
+  async function withOldList(routeId,port,assertOld,edit){
+    const endpoint=service+'/api/setup/apps';
+    let capture,release,complete;
+    const seen=new Promise(r=>{capture=r;}), hold=new Promise(r=>{release=r;}), done=new Promise(r=>{complete=r;});
+    const intercept=async route=>{
+      try{
+        const response=await route.fetch();
+        capture(await response.json());
+        await hold;await route.fulfill({response}).catch(()=>{});
+      }catch(err){capture({error:err.message});}
+      finally{complete();}
+    };
+    await p.route(endpoint,intercept,{times:1});
+    try{
+      await routeSave(routeId,port);
+      const timeout=AbortSignal.timeout(5000);
+      const snapshot=await Promise.race([seen,new Promise((_,reject)=>timeout.addEventListener('abort',()=>reject(Error('No apps read captured')),{once:true}))]);
+      assert.equal(snapshot.apps.find(x=>x.id===idOf(routeId)).origin,site(port));
+      assertOld(snapshot.apps);
+      await edit();
+      release();await done;await notice('Routing saved.');
+    }finally{release();await p.unroute(endpoint,intercept);}
+  }
+
+  // Ordered save, then repeat both app orders with the genuine older response.
+  for(const [routing,draft,port] of [['A','B',4203],['B','A',4206]]){
+    const c=view(draft), earlier='Earlier welcome '+draft, latest='Latest welcome '+draft;
+    await brand(c);await saveBrand(c,earlier);
+    await routeSave(routing,port);await notice('Routing saved.');
+    await brand(c);assert.equal(await welcome(c).inputValue(),earlier);
+    await withOldList(routing,port+1,apps=>{
+      assert.equal(apps.find(x=>x.id===idOf(draft)).brandDraft.en,earlier);
+    },async()=>{
+      await saveBrand(c,latest);
+      assert.equal((await row(draft)).brandDraft.en,latest);
+    });
+    assert.equal(await welcome(c).isVisible(),true);
+    assert.equal(await welcome(c).inputValue(),latest);
+    assert.equal(await c.getByRole('button',{name:'Publish saved draft',exact:true}).isEnabled(),true);
+    await view(routing).getByText(site(port+1)+' · alder-care · en',{exact:true}).waitFor();
+    assert.equal((await row(draft)).brandHistory.at(-1).values.en,'Welcome! How can we help?');
+    await btn(c,'Publish saved draft').click();await notice('Brand published.');
+    assert.equal((await row(draft)).brandHistory.at(-1).values.en,latest);
+  }
+
+  const c=view('B');await knowledge(c);
+  const select=c.getByRole('combobox',{name:/Knowledge entry/});
+  const en=c.getByLabel('English answer',{exact:true}),sw=c.getByLabel('Kiswahili answer',{exact:true});
+  await c.getByLabel('Knowledge ID').fill('season');
+  for(const [label,value] of [['English question','When does the season start?'],['Kiswahili question','Msimu unaanza lini?'],['English source','Season guide'],['Kiswahili source','Mwongozo wa msimu']])
+    await c.getByLabel(label,{exact:true}).fill(value);
+  await en.fill('Old English answer');await sw.fill('Jibu la zamani');
+  await btn(c,'Save knowledge draft').click();await notice('Knowledge draft saved');
+  await withOldList('A',4210,apps=>{
+    assert.equal(apps.find(x=>x.id===idOf('B')).managedKnowledge[0].draft.sw.answer,'Jibu la zamani');
+  },async()=>{
+    await en.fill('New English answer');await sw.fill('Jibu jipya');
+    await btn(c,'Save knowledge draft').click();await notice('Knowledge draft saved');
+    assert.equal((await row('B')).managedKnowledge[0].draft.sw.answer,'Jibu jipya');
+  });
+  assert.equal(await select.isVisible(),true);
+  assert.equal(await select.inputValue(),'season');
+  assert.equal(await en.inputValue(),'New English answer');assert.equal(await sw.inputValue(),'Jibu jipya');
+  assert.equal((await row('B')).managedKnowledge[0].versions.length,0);
+  await view('A').getByText(site(4210)+' · alder-care · en',{exact:true}).waitFor();
+  await btn(c,'Publish knowledge draft').click();await notice('Knowledge published.');
+  assert.equal((await row('B')).managedKnowledge[0].versions.at(-1).values.sw.answer,'Jibu jipya');
+  assert.deepEqual(writes,[
+    ['brand',idOf('B'),'save'],['routing',idOf('A'),'save'],['routing',idOf('A'),'save'],['brand',idOf('B'),'save'],['brand',idOf('B'),'publish'],
+    ['brand',idOf('A'),'save'],['routing',idOf('B'),'save'],['routing',idOf('B'),'save'],['brand',idOf('A'),'save'],['brand',idOf('A'),'publish'],
+    ['knowledge',idOf('B'),'draft'],['routing',idOf('A'),'save'],['knowledge',idOf('B'),'draft'],['knowledge',idOf('B'),'publish']
+  ]);
+  await stop(s.p);s=await boot();await p.reload();await sign();
+  await view('A').getByText(site(4210)+' · alder-care · en',{exact:true}).waitFor();
+  await brand(c);assert.equal(await welcome(c).inputValue(),'Latest welcome B');
+  await knowledge(c);await select.selectOption('season');
+  assert.equal(await en.inputValue(),'New English answer');assert.equal(await sw.inputValue(),'Jibu jipya');
+});

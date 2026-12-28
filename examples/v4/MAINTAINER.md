@@ -138,3 +138,9 @@ the input is not active. If the saved version for that editor changes,
 review the warning and copy what you need before choosing **Discard edits
 and load current settings**. Setup does not automatically save, publish
 or carry unsaved inputs across sign-out, expiry or page reload.
+
+Setup also keeps the latest confirmed brand and knowledge version for each
+application in the signed-in page. A delayed list can still apply a current
+website change but cannot bring back an earlier saved draft or its publish
+action. Saving a draft remains private until the administrator chooses to
+publish; refresh does not write or publish anything.
