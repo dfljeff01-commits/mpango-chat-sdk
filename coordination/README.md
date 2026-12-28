@@ -1,4 +1,13 @@
-# MPANGO CHAT · V4 商家编辑保护
+# MPANGO CHAT · V4 已保存草稿的显示一致性
+
+第 18 版保留前三项回执，仅追加 `chat8-snapshot-r1`。查看 [Windows 复核及操作步骤](V4-DRAFT-REVIEW.md) 和[签名任务](queue.json)。
+
+- MJ 首轮从 `cdffc9e` 开始，处理另一应用的旧读取晚于品牌或知识保存确认返回的情况。原 108 项全量和新增回归均需保留。
+- Lee 同版复核原 100 项及新增普通业务。独立比较正常和迟到两种顺序，记录显示、存储和真正发布的版本。
+- Codex-L 继续使用[已固定工具](https://github.com/dfljeff01-commits/mpango-chat-sdk/blob/a6a27c41928f1ada28053b8959b715573db38a38/coordination/CODEX-L.md)和原控制副本。已交报告的候选不重复测试，待新的 REVIEW。无法回传时仅通过负责人转交脱敏报告。
+- 使用[原接力流程](https://github.com/dfljeff01-commits/mpango-chat-sdk/blob/e37f8516dbe1b6632500132f74be02556a2e5479/coordination/CLOUD.md)和现有轮询，不更换身份。仅限本地演练，完成交回 CTO 终验。
+
+## 第 17 版历史 · 商家编辑保护
 
 第 17 版沿用第 16 版两份已通过的交付，追加 `chat8-draft-r1`。查看 [Windows 复核和裁决](V4-EDIT-REVIEW.md) 与[已签名任务](queue.json)。
 
