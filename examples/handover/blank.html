@@ -10,6 +10,25 @@
   <label>Sample preference <input name="preference" required></label>
   <button>Save preference</button>
 </form>
+<details id="installation-check">
+  <summary>Local installation check / Ukaguzi wa usakinishaji wa ndani</summary>
+  <p>For a shop owner: verify the website address and whether the application is enabled in Merchant Setup.
+  / Kwa mmiliki: thibitisha anwani ya tovuti na hali ya programu katika Mipangilio ya Duka.</p>
+  <p>For a website maintainer: copy the confirmed values below and check this page again after any change.
+  / Kwa msimamizi wa tovuti: nakili taarifa zilizothibitishwa hapa chini na ukague tena baada ya mabadiliko.</p>
+  <p><label>Application ID / Kitambulisho cha programu <input data-field="app" autocomplete="off"></label></p>
+  <p><label>Confirmed website origin / Chanzo cha tovuti kilichothibitishwa <input data-field="origin" autocomplete="off"></label></p>
+  <p><label>Application status in Merchant Setup / Hali katika Mipangilio ya Duka
+    <select data-field="enabled">
+      <option value="">Not checked / Haijakaguliwa</option>
+      <option value="yes">Enabled / Imewashwa</option>
+      <option value="no">Disabled preview / Onyesho limezimwa</option>
+    </select>
+  </label></p>
+  <button type="button">Check this page / Kagua ukurasa huu</button>
+  <p role="status" data-state="unchecked"></p>
+</details>
+<script defer src="/installation-check.js"></script>
 <!-- Insert the generated support script here. -->
 </body>
 </html>

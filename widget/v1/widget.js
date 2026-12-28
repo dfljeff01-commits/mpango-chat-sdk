@@ -177,6 +177,7 @@
           if (!frame) return;
           ready = false;
           frame.dataset.state = "loading";
+          delete frame.dataset.appAvailability;
           lastSeen = Date.now();
           post("ping");
         }, { signal });
@@ -199,6 +200,9 @@
         if (memberPath && data.type === "identity-unavailable") {
           clearIdentity(identityUnavailable);
           return;
+        }
+        if ((data.type === "ready" || (ready&&data.type === "availability")) && typeof data.enabled === "boolean") {
+          frame.dataset.appAvailability=data.enabled?"enabled":"disabled";
         }
         if (data.type === "ready" || data.type === "pong") {
           lastSeen = Date.now();

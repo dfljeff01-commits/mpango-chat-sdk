@@ -79,6 +79,7 @@
     if(paused)say(pausedKey);
     else if(statusKey===pausedKey)say("");
     presentation();
+    if(initialized)post("availability");
   }
   const trialTopics={overview:"Product overview",catalog:"Catalog",orders:"Orders"};
   let trialData, trialReceived=false, trialBusy=false, trialReview=false, trialOpen=false;
@@ -379,7 +380,7 @@
     }
   }
   let initialized = false, verifyingMember=false, collapseAck=false, collapsing=false;
-  const post = (type) => window.parent.postMessage({ protocol, type, ...(type==="ready"&&brand?{dock:brand.dock}:{}) }, origin);
+  const post = (type) => window.parent.postMessage({ protocol, type, ...(type==="ready"&&brand?{dock:brand.dock}:{}), ...((type==="ready"||type==="availability")&&typeof registration?.enabled==="boolean"?{enabled:!paused}:{}) }, origin);
   function append(role, text, name) {
     const item = document.createElement("li");
     item.className = role;

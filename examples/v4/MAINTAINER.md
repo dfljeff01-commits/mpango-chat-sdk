@@ -166,3 +166,18 @@ application in the signed-in page. A delayed list can still apply a current
 website change but cannot bring back an earlier saved draft or its publish
 action. Saving a draft remains private until the administrator chooses to
 publish; refresh does not write or publish anything.
+
+### Local installation check
+
+On the practice host, open **Local installation check**. Ask the shop owner to
+confirm the application ID, exact website origin and enabled status in Merchant
+Setup. Enter those three values locally, then run the check again after each
+change. It observes this practice page only. It does not visit other sites,
+read the chat frame, send a message or change your settings.
+
+A ready entry means the current page has the matching, responsive local widget.
+It does not prove a customer can reach an agent or that anyone replied. If
+confirmation is needed, check the saved configuration, reload the host and,
+for a member application, sign in on the host before testing again. If chat
+stops responding, check the local launcher first; the original form and help
+remain separate.

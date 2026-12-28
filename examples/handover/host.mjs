@@ -9,6 +9,27 @@ const old='<h1>Existing support</h1><p>Independent local contact remains availab
 createServer(async(req,res)=>{
   const reply=(code,html)=>res.writeHead(code,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}).end(html);
   if(req.headers.host!=='127.0.0.1:4198')return reply(403,'Invalid host.');
+  if(req.method==='GET'&&req.url.startsWith('/installation-state?')){
+    const app=new URL(req.url,origin).searchParams.get('app');
+    if(!/^[a-z][a-z0-9_-]{0,47}$/.test(app??''))return reply(400,'Invalid application ID.');
+    // A single fixed loopback service; never accept a destination or follow redirects.
+    const url=new URL('http://127.0.0.1:4184/api/app-state');
+    url.search=new URLSearchParams({app,parent:origin});
+    let status='unavailable';
+    try{
+      const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(1250)});
+      if(response.ok){
+        const state=await response.json();
+        status=state.enabled===true?'enabled':'unconfirmed';
+      }
+    }catch{}
+    res.writeHead(200,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify({status}));
+    return;
+  }
+  if(req.method==='GET'&&req.url==='/installation-check.js'){
+    const script=await readFile(new URL('./installation-check.js',import.meta.url),'utf8');
+    return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(script);
+  }
   if(req.method==='GET'&&req.url==='/existing')return reply(200,old);
   if(req.method==='POST'&&req.url==='/saved'){
     req.resume();

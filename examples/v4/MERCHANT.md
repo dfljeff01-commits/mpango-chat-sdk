@@ -36,3 +36,10 @@ archive it with a reason. Do not promise a reply on the old site. A new
 visitor at the corrected site starts a separate conversation. If a published
 knowledge entry changes while the first question is being processed, the
 assistant uses the current valid matching evidence or offers human help.
+
+If the help button is missing, check the application's status and exact website
+origin in Merchant Setup before asking your website maintainer to reinstall.
+A disabled preview is not a failed installation. Share only the application
+ID, origin and status, never your sign-in code. On the local practice site the
+bilingual installation check can be run again after a correction. A ready help
+button is not evidence of a human reply.

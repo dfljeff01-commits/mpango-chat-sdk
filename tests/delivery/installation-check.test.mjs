@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {test} from 'node:test';
+import {launch,page,root,service,start,stop} from './local-browser.mjs';
+
+const host='http://127.0.0.1:4198';
+test('practice install check observes the same page, preserves host actions and recovers after local chat restarts',{timeout:65000},async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'mpango-install-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,'shop.html'),state=join(dir,'state.json');
+  const blank=await readFile(new URL('examples/handover/blank.html',root),'utf8');
+  await writeFile(file,blank);
+  await start(t,root,'examples/handover/host.mjs',[file],host);
+  const boot=()=>start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:state});
+  const chat=await boot(), browser=await launch();
+  t.after(()=>browser.close());
+  const merchant=await page(browser,service+'/setup');
+  const read=async()=>JSON.parse(await readFile(state,'utf8'));
+  await merchant.getByLabel('Administrator code').fill((await read()).setupAdmins.alder);
+  await merchant.getByRole('button',{name:'Sign in to setup',exact:true}).click();
+  await merchant.getByRole('heading',{name:'Shop: alder'}).waitFor();
+  await merchant.getByLabel('Application name').fill('Spruce Install');
+  await merchant.getByLabel('App ID').fill('spruce-install');
+  await merchant.getByLabel('Site origin').fill(host);
+  await merchant.getByRole('button',{name:'Create preview',exact:true}).click();
+  const card=merchant.locator('article').filter({has:merchant.getByRole('heading',{name:'Spruce Install',exact:true})});
+  const code=await card.getByLabel('HTML snippet').inputValue();
+  const id='alder_spruce-install';
+  const visitor=await page(browser,host);
+  await visitor.bringToFront();
+  let writes=0;
+  visitor.on('request',r=>{if(r.url().startsWith(service)&&r.method()!=='GET')writes++;});
+  const panel=visitor.locator('#installation-check');
+  async function values(origin=host,enabled='yes'){
+    await panel.locator('summary').click();
+    await panel.locator('[data-field=app]').fill(id);
+    await panel.locator('[data-field=origin]').fill(origin);
+    await panel.locator('[data-field=enabled]').selectOption(enabled);
+  }
+  async function check(expected){
+    await panel.getByRole('button').click();
+    const observed=panel.locator('[role=status][data-state="'+expected+'"]');
+    await observed.waitFor({timeout:8500});
+    assert.match(await observed.textContent(),/ \/ /);
+  }
+  await values('http://127.0.0.1:4199');await check('wrong-origin');
+  await panel.locator('[data-field=origin]').fill(host);
+  await panel.locator('[data-field=enabled]').selectOption('');
+  await check('unknown');
+  await panel.locator('[data-field=enabled]').selectOption('no');await check('disabled');
+  await panel.locator('[data-field=enabled]').selectOption('yes');await check('missing');
+  await writeFile(file,blank.replace('<!-- Insert the generated support script here. -->',code));
+  await visitor.reload();await values();
+  // Stale manual entry must not report ready when the approved frame shows disabled.
+  await check('disabled');
+  await card.getByRole('button',{name:'Enable application',exact:true}).click();
+  await card.getByRole('button',{name:'Disable application',exact:true}).waitFor();
+  await visitor.reload();await values();await check('ready');
+  assert.equal(await visitor.locator('mpango-chat-host').count(),1);
+  await panel.locator('[data-field=app]').fill('alder_other');await check('wrong');
+  await panel.locator('[data-field=app]').fill(id);
+  const stateBefore=await readFile(state,'utf8');
+  await stop(chat.p);
+  await check('unavailable');
+  await visitor.getByLabel('Sample preference').fill('Keep my choice');
+  await visitor.getByRole('button',{name:'Save preference'}).click();
+  await visitor.getByRole('heading',{name:'Host form saved.'}).waitFor();
+  await visitor.getByRole('link',{name:'Home'}).click();
+  await visitor.getByRole('link',{name:'Existing support'}).click();
+  await visitor.getByRole('heading',{name:'Existing support'}).waitFor();
+  await boot();
+  await visitor.goto(host);await values();await check('ready');
+  assert.equal(await visitor.locator('mpango-chat-host').count(),1);
+  assert.equal(writes,0);
+  assert.equal(await readFile(state,'utf8'),stateBefore);
+  await writeFile(file,blank);
+  await visitor.reload();await values();await check('missing');
+  assert.equal(await visitor.locator('mpango-chat-host').count(),0);
+});
