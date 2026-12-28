@@ -378,7 +378,7 @@
       await refreshHuman();
     }
   }
-  let initialized = false, verifyingMember=false;
+  let initialized = false, verifyingMember=false, collapseAck=false, collapsing=false;
   const post = (type) => window.parent.postMessage({ protocol, type, ...(type==="ready"&&brand?{dock:brand.dock}:{}) }, origin);
   function append(role, text, name) {
     const item = document.createElement("li");
@@ -394,16 +394,24 @@
     return label;
   }
 
-  function show(open) {
+  function show(open, announce = true) {
     launch.hidden = open;
     launch.setAttribute("aria-expanded", String(open));
     dialog.hidden = !open;
-    post(open ? "open" : "close");
-    (open ? get("title") : launch).focus();
+    if (announce) post(open ? "open" : "close");
+    if (announce || document.hasFocus()) (open ? get("title") : launch).focus();
     if (open) {
       list.scrollTop = list.scrollHeight;
       if (human) void refreshHuman();
     }
+  }
+
+  function requestClose() {
+    if (!collapseAck) return show(false);
+    if (collapsing || dialog.hidden) return;
+    // Do not expose the launcher while the outer frame still owns the open rectangle.
+    collapsing = true;
+    post("close");
   }
 
   function reply(text) {
@@ -431,11 +439,11 @@
   }
 
   launch.addEventListener("click", () => show(true));
-  get("close").addEventListener("click", () => show(false));
+  get("close").addEventListener("click", requestClose);
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !event.isComposing && !dialog.hidden) {
       event.preventDefault();
-      show(false);
+      requestClose();
     }
   });
   input.addEventListener("keydown", (event) => {
@@ -480,6 +488,11 @@
     if (event.source !== window.parent || event.origin !== origin) return;
     const data = event.data;
     if (data?.protocol !== protocol) return;
+    if (data.type === "collapsed" && collapsing) {
+      collapsing = false;
+      show(false, false);
+      return;
+    }
     if (data.type === "focus-launcher" && initialized && !launch.hidden) {
       // The host may have received focus again after posting the request.
       if (document.hasFocus()) launch.focus({ preventScroll: true });
@@ -495,6 +508,7 @@
       if(!/^[a-f0-9-]{36}$/.test(data.ticket??"") || (ticket&&ticket!==data.ticket))return;
       ticket=data.ticket;
     }
+    collapseAck = data.collapseAck === true;
     if (initialized) return post("pong");
     const ready=()=>{
       if(lifetime.signal.aborted)return;

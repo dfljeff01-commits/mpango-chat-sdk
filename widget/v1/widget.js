@@ -108,7 +108,7 @@
       }
 
       function post(type) {
-        frame?.contentWindow?.postMessage({ protocol, type, ...(type==="ping"&&identity?{ticket:identity}:{}) }, origin);
+        frame?.contentWindow?.postMessage({ protocol, type, ...(type==="ping" ? {collapseAck:true,...(identity?{ticket:identity}:{})} : {}) }, origin);
       }
 
       const identityUnavailable = scopedGuest ?
@@ -218,6 +218,7 @@
           }
         } else if (ready && (data.type === "open" || data.type === "close")) {
           frame.dataset.state = data.type === "open" ? "open" : "closed";
+          if (data.type === "close") post("collapsed");
         }
       }, { signal });
       document.addEventListener("visibilitychange", () => {
