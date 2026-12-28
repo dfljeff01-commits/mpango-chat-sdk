@@ -836,3 +836,102 @@ test('interleaved routing saves keep the current cards and read-only recovery sc
   assert.deepEqual(await state('orcharda'),[siteA,2,2]);
   assert.deepEqual(await state('orchardb'),[siteB,1,1]);
 });
+
+test('same-shop refresh preserves unsaved routing, brand and bilingual knowledge drafts',async t=>{
+  const d=await mkdtemp(join(tmpdir(),'setup-drafts-')),file=join(d,'state.json');
+  const s=await start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_SETUP:'1',CHAT_STATE_FILE:file});
+  const b=await launch();
+  t.after(async()=>{await b.close();await stop(s.p);await rm(d,{recursive:true,force:true});});
+  const p=await page(b,service+'/setup'), other=await page(b,service+'/setup');
+  const disk=async()=>JSON.parse(await readFile(file,'utf8'));
+  const origin='http://127.0.0.1:4201', changed='http://127.0.0.1:4203', third='http://127.0.0.1:4206';
+  const btn=(p,name)=>p.getByRole('button',{name,exact:true});
+  const notice=(p,text)=>p.locator('#notice').getByText(text,{exact:false}).waitFor();
+  const card=(p,id)=>p.locator('article').filter({has:p.getByRole('heading',{name:'Draft '+id,exact:true})});
+  const app=async id=>(await disk()).managedApps.find(row=>row.id==='alder_draft'+id.toLowerCase());
+  async function signin(p,org='alder'){
+    await p.getByLabel('Administrator code').fill((await disk()).setupAdmins[org]);
+    await btn(p,'Sign in to setup').click();await notice(p,'Signed in.');
+  }
+  await signin(p);
+  for(const id of ['A','B']){
+    for(const [label,value] of [['Application name','Draft '+id],['App ID','draft'+id.toLowerCase()],['Site origin',origin]])await p.getByLabel(label).fill(value);
+    await btn(p,'Create preview').click();await card(p,id).waitFor();
+  }
+  await signin(other);
+  const ca=card(p,'A'), cb=card(p,'B');
+  const openRouting=c=>btn(c,'Edit routing and website').click();
+  const save=c=>btn(c,'Save routing').click();
+  const site=c=>c.getByLabel('Website address');
+  const welcome=c=>c.getByLabel('English welcome',{exact:true});
+  const answer=c=>c.getByLabel('Kiswahili answer',{exact:true});
+  const field=c=>c.getByLabel('English answer',{exact:true});
+  await openRouting(cb);await site(cb).fill(third);
+  await cb.getByText('Brand settings',{exact:true}).click();await welcome(cb).fill('Draft welcome only');
+  await btn(cb,'Manage local knowledge').click();
+  await cb.getByLabel('Knowledge ID').fill('sample');
+  await field(cb).fill('Draft English');await answer(cb).fill('Rasimu ya Kiswahili');
+  assert.equal(await answer(cb).inputValue(),'Rasimu ya Kiswahili');
+  const unchangedB=await app('B');
+  const posts=[];p.on('request',q=>{
+    if(q.method()==='POST'&&/\/api\/setup\/(routing|brand|knowledge)$/.test(q.url()))posts.push(q.postDataJSON().id);
+  });
+  await openRouting(ca);await site(ca).fill(changed);await save(ca);await notice(p,'Routing saved.');
+  assert.equal(await site(cb).inputValue(),third);
+  assert.equal(await welcome(cb).inputValue(),'Draft welcome only');
+  assert.equal(await field(cb).inputValue(),'Draft English');
+  assert.equal(await answer(cb).inputValue(),'Rasimu ya Kiswahili');
+  assert.deepEqual(await app('B'),unchangedB);
+
+  let release,arrive;
+  const held=new Promise(r=>{release=r;}), seen=new Promise(r=>{arrive=r;});
+  await p.route(service+'/api/setup/routing',async route=>{arrive();await held;await route.continue();},{times:1});
+  try{
+    await save(cb);await seen;
+    await openRouting(ca);await site(ca).fill(origin);
+    await ca.getByText('Brand settings',{exact:true}).click();
+    await welcome(ca).fill('Retained while B saves');
+    await btn(ca,'Manage local knowledge').click();
+    await field(ca).fill('Another draft');
+    await field(ca).evaluate(e=>e.setSelectionRange(2,5));
+    release();await notice(p,'Routing saved.');
+    assert.deepEqual(await field(ca).evaluate(e=>[e===document.activeElement,e.selectionStart,e.selectionEnd]),[true,2,5]);
+    assert.equal(await site(ca).inputValue(),origin);
+    assert.equal(await welcome(ca).inputValue(),'Retained while B saves');
+    assert.equal(await welcome(cb).inputValue(),'Draft welcome only');
+    assert.equal(await answer(cb).inputValue(),'Rasimu ya Kiswahili');
+    assert.equal((await app('B')).routingRevision,1);
+    assert.deepEqual(posts,['alder_drafta','alder_draftb']);
+  }finally{release();}
+
+  const remoteA=card(other,'A');
+  await remoteA.getByText('Brand settings',{exact:true}).click();
+  await welcome(remoteA).fill('New saved version from another tab');
+  await btn(remoteA,'Save draft').click();await notice(other,'Draft saved.');
+  await openRouting(cb);await btn(cb,'Reload current routing').click();await notice(p,'Current routing:');
+  await btn(ca,'Discard edits and load current settings').waitFor();
+  assert.equal(await welcome(ca).inputValue(),'Retained while B saves');
+  await btn(ca,'Save draft').click();await notice(p,'Review the current settings before saving.');
+  assert.deepEqual(posts,['alder_drafta','alder_draftb']);
+  await btn(ca,'Discard edits and load current settings').click();
+  await ca.getByText('Brand settings',{exact:true}).click();
+  assert.equal(await welcome(ca).inputValue(),'New saved version from another tab');
+  assert.equal(await site(ca).inputValue(),origin);
+  assert.equal((await app('A')).origin,changed);
+
+  await p.route(service+'/api/setup/usage?*',route=>route.fulfill({
+    status:401,json:{error:'Expired synthetic session'}
+  }),{times:1});
+  await btn(p,'Usage and work queue').click();
+  await btn(p,'Sign in to setup').waitFor();
+  assert.equal(await cb.count(),0);
+  await signin(p,'willow');
+  assert.equal(await cb.count(),0);
+  await btn(p,'Sign out').click();await signin(p);
+  await cb.getByText('Brand settings',{exact:true}).click();
+  await btn(cb,'Manage local knowledge').click();
+  assert.notEqual(await welcome(cb).inputValue(),'Draft welcome only');
+  assert.equal(await answer(cb).inputValue(),'');
+  assert.equal((await app('B')).brandDraft,unchangedB.brandDraft);
+  assert.deepEqual((await app('B')).managedKnowledge,unchangedB.managedKnowledge);
+});

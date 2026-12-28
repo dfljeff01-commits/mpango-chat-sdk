@@ -1,6 +1,6 @@
 const by=id=>document.getElementById(id);
 const notice=text=>{by('notice').textContent=text;};
-const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),refreshTail:Promise.resolve()});
+const session=()=>({controller:new AbortController(),token:undefined,routing:new Map(),routingViews:new Map(),cards:new Map(),refreshTail:Promise.resolve()});
 let scope=session();
 const owns=owner=>owner===scope;
 const createForm=by('create');
@@ -52,11 +52,51 @@ async function api(owner,path,data){
   return result;
 }
 function el(tag,text){const n=document.createElement(tag);if(text)n.textContent=text;return n;}
+// A tracked editor belongs to exactly one app and this setup session. Keep its
+// live DOM while dirty (including focus and selection), not a persisted draft.
+function editorState(node,kind,version){
+  const message=el('p');
+  const conflict=el('p','This application changed since you started editing. Copy any edits you want to keep, then load current settings.');
+  const discard=el('button','Discard edits and load current settings');discard.type='button';
+  conflict.append(' ',discard);conflict.hidden=true;message.hidden=true;
+  const wrapper=el('section');wrapper.append(message,conflict,node);
+  let latest=version;
+  const state={node:wrapper,version,busy:false,dirty:()=>false,blocked:()=>{
+    if(conflict.hidden)return false;
+    notice('Review the current settings before saving.');return true;
+  }};
+  state.track=form=>{
+    const fields=[...form.querySelectorAll('input,select,textarea')];
+    const baseline=fields.map(input=>input.value);
+    state.dirty=()=>fields.some((input,i)=>input.value!==baseline[i]);
+    const update=()=>{
+      message.textContent='Unsaved '+kind+' edits. They are not live.';
+      message.hidden=!state.dirty();
+    };
+    form.addEventListener('input',update);
+    form.addEventListener('change',update);
+    update();
+  };
+  state.submitted=()=>{state.dirty=()=>false;message.hidden=true;};
+  state.acceptVersion=version=>{
+    // A refresh may already have seen this save (or an even newer one).
+    latest=Math.max(latest,version);state.version=version;
+    conflict.hidden=version===latest;
+  };
+  state.keep=()=>state.dirty()||state.busy;
+  state.check=(version,onDiscard)=>{
+    latest=version;conflict.hidden=state.version===latest;
+    discard.onclick=()=>{if(!state.busy)onDiscard();};
+  };
+  return state;
+}
+const revision=(row,kind)=>row[kind+'Revision']??0;
 const brandLabels={title:'Brand name',en:'English welcome',sw:'Kiswahili welcome',color:'Theme color',dock:'Dock direction'};
 function brandEditor(owner,initial,heading){
   let row=initial;
   const section=el('details'), summary=el('summary','Brand settings');
   section.append(summary);
+  const editor=editorState(section,'brand',revision(row,'brand'));
   function render(){
     const current=row.brandHistory.at(-1);
     heading.textContent=current.values.title;
@@ -98,15 +138,17 @@ function brandEditor(owner,initial,heading){
     }
     form.oninput=updatePreview;size.onchange=updatePreview;lang.onchange=updatePreview;
     async function change(action,extra,success){
+      if(!owns(owner)||editor.busy||editor.blocked())return;
+      editor.busy=true;
       const active=document.activeElement;
       const controls=[...section.querySelectorAll('button,input,select,textarea')];
       controls.forEach(c=>c.disabled=true);
       try{
         row=await api(owner,'brand',{id:row.id,revision:row.brandRevision??0,action,...extra});
-        if(owns(owner)){render();summary.focus();notice(success);}
+        if(owns(owner)){editor.acceptVersion(revision(row,'brand'));render();summary.focus();notice(success);}
       }catch(err){
         if(owns(owner)){controls.forEach(c=>c.disabled=false);updatePreview();active?.focus();notice(err.message);}
-      }
+      }finally{editor.busy=false;}
     }
     form.onsubmit=e=>{e.preventDefault();void change('save',{values:getValues()},'Draft saved. Visitors still see the published version.');};
     publish.onclick=()=>void change('publish',{},'Brand published. Visitors can reload the same website.');
@@ -124,9 +166,9 @@ function brandEditor(owner,initial,heading){
       log.append(line);
     }
     section.replaceChildren(summary,hint,published,form,width,language,preview,el('h4','Version history'),log);
-    updatePreview();
+    updatePreview();editor.track(form);
   }
-  render();return section;
+  render();return editor;
 }
 const metrics={
   newConversations:['New conversations','First visitor message or request; opening the widget alone does not count.'],
@@ -203,15 +245,17 @@ function knowledgeEditor(owner,initial){
   open.onclick=()=>{panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));};
   section.append(open,panel);
   const makeButton=(text,fn)=>{const b=el('button',text);b.type='button';b.onclick=fn;return b;};
-  let busy=false;
+  const editor=editorState(section,'knowledge',revision(row,'knowledge'));
   async function change(action,extra,text,id){
-    if(busy||!owns(owner))return;
-    busy=true;
+    if(editor.busy||!owns(owner)||editor.blocked())return;
+    editor.busy=true;
+    const controls=[...panel.querySelectorAll('button,input,select,textarea')].filter(c=>!c.disabled);
+    controls.forEach(c=>c.disabled=true);
     try{
       const next=await api(owner,'knowledge',{id:row.id,revision:row.knowledgeRevision??0,action,...extra});
-      if(owns(owner)){row=next;render(id);notice(text);}
+      if(owns(owner)){row=next;editor.acceptVersion(revision(row,'knowledge'));render(id);notice(text);}
     }catch(err){if(owns(owner))notice(err.message);}
-    finally{busy=false;}
+    finally{editor.busy=false;controls.forEach(c=>c.disabled=false);}
   }
   function render(selected=''){
     const raw=row.managedKnowledge??[];
@@ -263,13 +307,15 @@ function knowledgeEditor(owner,initial){
       ()=>void change('toggle',{enabled:!row.assistant},row.assistant?'Local assistant disabled. Human reception remains.':'Local assistant enabled for this app.',selected));
     panel.replaceChildren(el('p','Only published answers from this application reach visitors. Preview and drafts stay private.'),
       toggle,label,form,preview,withdraw,el('h4','Knowledge versions'),list);
+    editor.track(form);
   }
-  render();return section;
+  render();return editor;
 }
 function routingEditor(owner,row,teams){
   const section=el('section'), open=el('button','Edit routing and website');
   open.type='button';open.setAttribute('aria-expanded','false');
   const form=el('form');form.hidden=true;
+  const editor=editorState(section,'routing',revision(row,'routing'));
   const feedback=el('p');feedback.setAttribute('role','note');
   open.onclick=()=>{
     form.hidden=!form.hidden;open.setAttribute('aria-expanded',String(!form.hidden));
@@ -345,8 +391,9 @@ function routingEditor(owner,row,teams){
   };
   form.onsubmit=async e=>{
     e.preventDefault();
-    if(!owns(owner)||(busy()||owner.routing.get(row.id)?.phase==='unverified'))return;
+    if(!owns(owner)||busy()||owner.routing.get(row.id)?.phase==='unverified'||editor.blocked())return;
     const wanted={id:row.id,revision:row.routingRevision??0,...Object.fromEntries(new FormData(form))};
+    editor.submitted();
     show('busy','Saving routing…');
     let result, failure;
     try{result=await api(owner,'routing',wanted);}catch(err){failure=err;}
@@ -375,7 +422,7 @@ function routingEditor(owner,row,teams){
       show('idle','Save not confirmed. '+(active?'Current routing matches your request: ':'Current routing does not match your request: ')+describe(current)+'.');
     }
   };
-  section.append(open,feedback,form);return section;
+  section.append(open,feedback,form);editor.track(form);return editor;
 }
 function refresh(owner,beforeRender){
   // Serialize snapshots, not writes. An older apps read must not replace a newer card.
@@ -398,39 +445,75 @@ async function refreshApps(owner,beforeRender){
   usageApps.replaceChildren(new Option('All my applications',''),...apps.map(row=>new Option(row.brandHistory.at(-1).values.title+' ('+row.id+')',row.id)));
   if(apps.some(row=>row.id===oldApp))usageApps.value=oldApp;
   if(!by('usage').hidden)void showUsage();
-  owner.routingViews.clear();
-  by('apps').replaceChildren(...apps.map(row=>{
-    const card=el('article'), heading=el('h3',row.title);card.append(heading,el('p',row.origin+' · '+row.team+' · '+row.locale),
-      el('p',row.enabled?'Enabled':'Preview / disabled'),
-      el('p','Primary: '+row.team+' · Relief: '+(row.backup||'none')+' · Routing version '+(row.routingRevision??0)));
-    const toggle=el('button',row.enabled?'Disable application':'Enable application');
-    toggle.onclick=async()=>{
-      toggle.disabled=true;
-      try{
-        await api(owner,'availability',{id:row.id,enabled:!row.enabled});await refresh(owner);
-        if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
-      }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
-    };
-    card.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
-    const member=row.supportMode==='member';
-    card.append(el('p',member?'Signed-in account help · Manual only · Host developer required':'Anonymous website'),
-      routingEditor(owner,row,teams));
-    if(!member)card.append(knowledgeEditor(owner,row));
-    for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
-      const wrapper=el('label',label), textarea=el('textarea');
-      textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
-      const copy=el('button','Copy '+label);
-      copy.onclick=async()=>{
-        if(!owns(owner))return;
-        try{await navigator.clipboard.writeText(code);if(owns(owner))notice(label+' copied.');}
-        catch{if(owns(owner)){textarea.focus();textarea.select();notice('Code selected. Copy it with your keyboard.');}}
-      };
-      card.append(wrapper,copy);
+  const list=by('apps');
+  for(const row of apps){
+    const current=owner.cards.get(row.id);
+    const preserve=current&&Object.values(current.editors).some(e=>e.keep());
+    if(!preserve){
+      const next=appCard(owner,row,teams);
+      if(current)current.card.replaceWith(next.card);else list.append(next.card);
+      owner.cards.set(row.id,next);
+      continue;
     }
-    card.append(brandEditor(owner,row,heading));
-    return card;
-  }));
+    const nextOverview=appOverview(owner,row);
+    current.overview.replaceWith(nextOverview);current.overview=nextOverview;
+    for(const [kind,editor] of Object.entries(current.editors)){
+      const replace=()=>{
+        if(!owns(owner)||editor.busy||current.editors[kind]!==editor)return;
+        const next=makeEditor(kind,owner,row,teams,current.heading);
+        editor.node.replaceWith(next.node);current.editors[kind]=next;
+      };
+      if(editor.keep())editor.check(revision(row,kind),replace);
+      else replace();
+    }
+  }
+  const ids=new Set(apps.map(row=>row.id));
+  for(const [id,entry] of owner.cards)if(!ids.has(id)){
+    entry.card.remove();owner.cards.delete(id);owner.routingViews.delete(id);
+  }
   return apps;
+}
+function makeEditor(kind,owner,row,teams,heading){
+  if(kind==='routing')return routingEditor(owner,row,teams);
+  if(kind==='knowledge')return knowledgeEditor(owner,row);
+  return brandEditor(owner,row,heading);
+}
+function appCard(owner,row,teams){
+  const card=el('article'),heading=el('h3',row.title),overview=appOverview(owner,row);
+  const editors={};
+  for(const kind of row.supportMode==='member'?['routing','brand']:['routing','knowledge','brand']){
+    editors[kind]=makeEditor(kind,owner,row,teams,heading);
+  }
+  card.append(heading,overview,...Object.values(editors).map(e=>e.node));
+  return {card,heading,overview,editors};
+}
+function appOverview(owner,row){
+  const overview=el('div');overview.append(el('p',row.origin+' · '+row.team+' · '+row.locale),
+    el('p',row.enabled?'Enabled':'Preview / disabled'),
+    el('p','Primary: '+row.team+' · Relief: '+(row.backup||'none')+' · Routing version '+(row.routingRevision??0)));
+  const toggle=el('button',row.enabled?'Disable application':'Enable application');
+  toggle.onclick=async()=>{
+    toggle.disabled=true;
+    try{
+      await api(owner,'availability',{id:row.id,enabled:!row.enabled});await refresh(owner);
+      if(owns(owner))notice('Application '+(row.enabled?'disabled.':'enabled.'));
+    }catch(err){if(owns(owner)){notice(err.message);toggle.disabled=false;}}
+  };
+  overview.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
+  const member=row.supportMode==='member';
+  overview.append(el('p',member?'Signed-in account help · Manual only · Host developer required':'Anonymous website'));
+  for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
+    const wrapper=el('label',label), textarea=el('textarea');
+    textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
+    const copy=el('button','Copy '+label);
+    copy.onclick=async()=>{
+      if(!owns(owner))return;
+      try{await navigator.clipboard.writeText(code);if(owns(owner))notice(label+' copied.');}
+      catch{if(owns(owner)){textarea.focus();textarea.select();notice('Code selected. Copy it with your keyboard.');}}
+    };
+    overview.append(wrapper,copy);
+  }
+  return overview;
 }
 signedOut('');
 by('login').onsubmit=async e=>{

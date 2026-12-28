@@ -131,3 +131,10 @@ If the save is not confirmed, compare the freshly read settings before taking
 any further action. If that read is unavailable, use **Reload current
 routing** before retrying. A lost response alone does not mean the write
 failed; the app never automatically sends another save.
+
+In setup, unsaved routing, brand and knowledge input stays in the current
+shop's page when another app refreshes the list. The unsaved label means
+the input is not active. If the saved version for that editor changes,
+review the warning and copy what you need before choosing **Discard edits
+and load current settings**. Setup does not automatically save, publish
+or carry unsaved inputs across sign-out, expiry or page reload.
