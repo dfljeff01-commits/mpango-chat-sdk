@@ -36,6 +36,8 @@ const sw={
   "Displayed to visitor":"Umeonyeshwa kwa mgeni", "Accepted by local service":"Umepokelewa na huduma ya ndani",
   "Transfer to":"Hamishia kwa", "Transfer conversation":"Hamisha mazungumzo",
   "End conversation":"Funga mazungumzo", "Choose an agent":"Chagua mhudumu",
+  "Transferring. Wait for confirmation before selecting another conversation.":"Inahamisha. Subiri uthibitisho kabla ya kuchagua mazungumzo mengine.",
+  "Closing. Wait for confirmation before selecting another conversation.":"Inafunga. Subiri uthibitisho kabla ya kuchagua mazungumzo mengine.",
   "Conversation transferred.":"Mazungumzo yamehamishwa.", "Conversation ended.":"Mazungumzo yamefungwa.",
   "Could not update the conversation.":"Imeshindikana kusasisha mazungumzo.",
   "Local service unavailable. Unconfirmed replies are not marked delivered.":"Huduma ya ndani haipatikani. Majibu yasiyothibitishwa hayajawekwa alama ya kufikishwa.",
@@ -86,6 +88,10 @@ function localize() {
 const key='mpango-local-inbox-v1';
 const read=()=>{try{return JSON.parse(sessionStorage.getItem(key));}catch{return null;}};
 let session=read(), token=session?.token, selected=session?.selected, accepted, busy=false, refreshBusy=false;
+let lifecyclePending=false, selectionRevision=0;
+function lockConversationChoices(locked){
+  for(const button of document.querySelectorAll('#conversations button, #auto-conversations button'))button.disabled=locked;
+}
 function remember() {
   if (token) sessionStorage.setItem(key,JSON.stringify({token,selected}));
   else sessionStorage.removeItem(key);
@@ -103,7 +109,7 @@ function signedOut(text) {
   token=undefined;
   selected=undefined;
   accepted=false;
-  busy=false;
+  busy=false;lifecyclePending=false;selectionRevision++;
   drafts.clear();
   retries.clear();
   remember();
@@ -140,11 +146,12 @@ const thread=(id,action)=>'conversation/'+id+(action?'/'+action:'');
 function select(id) {
   if (busy || id===selected) return;
   if (selected) drafts.set(selected,el('draft').value);
-  selected=id;
+  selected=id;selectionRevision++;
   remember();
   accepted=false;
   el('draft').value=drafts.get(id)??'';
   el('archive-reason').value='';
+  el('recipient').value='';
   el('messages').replaceChildren();
   el('actions').hidden=true;el('trial-case').hidden=true;threadStatus('');showReason('');
   el('reply').hidden=true;
@@ -153,12 +160,13 @@ function select(id) {
 }
 async function refresh() {
   if(token&&!el('callbacks').hidden)void refreshCallbacks();
-  if (!token || refreshBusy) return;
+  if (!token || refreshBusy || lifecyclePending) return;
   refreshBusy=true;
   const activeToken=token;
+  const atStart=selectionRevision;
   try {
     const {conversations}=await api('inbox');
-    if (activeToken!==token) return;
+    if (activeToken!==token || lifecyclePending || atStart!==selectionRevision) return;
     const list=el('conversations'), automatic=el('auto-conversations');
     // Keep controls stable while polling so clicks and keyboard focus survive updates.
     for (const c of conversations) {
@@ -168,6 +176,7 @@ async function refresh() {
         entry.id='c-'+c.id;
         const button=document.createElement('button');
         button.type='button';
+        button.disabled=lifecyclePending;
         button.addEventListener('click',()=>select(c.id));
         entry.append(button);
         (c.autoOnly?automatic:list).append(entry);
@@ -204,7 +213,7 @@ async function refresh() {
     el('accept').hidden=accepted||active.claimed||(active.closed&&!active.trialPending);
     el('accept').textContent=tr(active.closed?'Take trial review':'Accept conversation');
     el('reply').hidden=!accepted||active.closed||active.formerSite===true;
-    el('actions').hidden=!accepted||active.closed;
+    if(!accepted||!active.assigned)el('actions').hidden=true;
     if (!active.assigned) {
       el('trial-case').hidden=true;
       el('messages').replaceChildren();
@@ -215,9 +224,9 @@ async function refresh() {
       threadStatus(active.closed?'Conversation ended.':active.claimed?'Assigned to another agent':'');
       return;
     }
-    const id=active.id;
+    const id=active.id, detailRevision=selectionRevision;
     const {messages,recipients,closed,transfers,takeoverReason,trial,appDisabled,formerSite}=await api(thread(id));
-    if (selected!==id || token!==activeToken) return;
+    if (selected!==id || token!==activeToken || lifecyclePending || detailRevision!==selectionRevision) return;
     threadStatus(closed?'Conversation ended.':formerSite?'Previous site: internal handling only. Replies are unavailable.':transfers?'Conversation transferred.':'');
     if(formerSite)el('reply').hidden=true;
     showReason(takeoverReason==='visitor_request'?'Human support requested.':takeoverReason==='agent_takeover'?'Agent took over.':'');
@@ -326,17 +335,28 @@ async function lifecycle(action) {
   if(busy||!selected||!accepted) return;
   const data=action==='transfer'?{recipient:el('recipient').value}:{};
   if(action==='transfer'&&!data.recipient) return;
-  busy=true;
+  const id=selected, actor=token;
+  busy=true;lifecyclePending=true;selectionRevision++;
+  lockConversationChoices(true);
   el('transfer').disabled=el('end').disabled=true;
+  el('recipient').disabled=true;
+  say(action==='transfer'?'Transferring. Wait for confirmation before selecting another conversation.':'Closing. Wait for confirmation before selecting another conversation.');
   try{
-    await api(thread(selected,action),data);
+    await api(thread(id,action),data);
+    if(token!==actor||selected!==id)return;
     el('reply').hidden=true;
     el('actions').hidden=true;
-    drafts.delete(selected);retries.delete(selected);el('draft').value='';
+    drafts.delete(id);retries.delete(id);el('draft').value='';
     if(action==='transfer'){accepted=false;el('messages').replaceChildren();}
     say(action==='transfer'?'Conversation transferred.':'Conversation ended.');
-  }catch{say('Could not update the conversation.');}
-  finally{busy=false;el('transfer').disabled=el('end').disabled=false;await refresh();}
+  }catch{if(token===actor&&selected===id)say('Could not update the conversation.');}
+  finally{
+    busy=false;lifecyclePending=false;selectionRevision++;
+    el('transfer').disabled=el('end').disabled=false;
+    el('recipient').disabled=false;
+    lockConversationChoices(false);
+    await refresh();
+  }
 }
 el('transfer').addEventListener('click',()=>void lifecycle('transfer'));
 el('end').addEventListener('click',()=>void lifecycle('close'));

@@ -899,3 +899,61 @@ test('V5 repair: published period guidance, scoped insights and stale two-window
     await a.p.getByRole('button',{name:'Close instructions'}).click();
   }
 });
+
+
+test('V5 wording: exact published period question and aliases preserve bilingual source and conservative data boundary',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Use the fictional order date-range filter.');
+  const en='How do I view the last 30 days of orders?', aliases=['How do I view orders from the last 30 days?','How can I see recent orders?','How can we see the past 14 days of orders?','How do I find orders for the past 14 days?'];
+  const sw='Ninawezaje kuona maagizo ya siku 30 zilizopita?', swAlias='Nawezaje kuangalia maagizo ya siku 30 zilizopita?';
+  await a.card.getByLabel('English question',{exact:true}).fill(en);
+  await a.card.getByLabel('English aliases (one per line)',{exact:true}).fill([...aliases,'How many orders in the last 30 days?'].join('\n'));
+  await a.card.getByLabel('Kiswahili question',{exact:true}).fill(sw);
+  await a.card.getByLabel('Kiswahili aliases (one per line)',{exact:true}).fill(swAlias);
+  await a.card.getByRole('button',{name:'Save knowledge draft'}).click();
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);const f=await open(p);
+  const answer=async(q,language)=>{
+    const rows=f.locator('[data-speaker=assistant]');
+    const count=await rows.count();
+    await ask(p,f,q);
+    const row=rows.nth(count);
+    await row.getByText(language==='en'?'Use the fictional order date-range filter.':'Use the fictional order date-range filter. kwa Kiswahili.',{exact:true}).waitFor();
+    await row.getByText(language==='en'?'AUTOMATED ASSISTANT':'MSAIDIZI OTOMATIKI',{exact:true}).waitFor();
+    assert.match(await row.textContent(),language==='en'?/alder orders guide \(v1\)/:/alder mwongozo \(v1\)/);
+  };
+  for(const q of [en,...aliases])await answer(q,'en');
+  const forbidden=['How much is order 30?','How many orders in the last 30 days?','Cancel order 30','How do I view order 30?','How do I view the last 30 days of orders for user@example.test?'];
+  for(const q of forbidden){
+    const rows=f.locator('[data-speaker=assistant]'),count=await rows.count();
+    await ask(p,f,q);
+    await rows.nth(count).getByText('I can explain how to use the system, but I cannot check actual balances or orders or take actions for you.',{exact:true}).waitFor();
+    assert(!(await rows.nth(count).textContent()).includes('alder orders guide'));
+  }
+  const count=await f.locator('[data-speaker=assistant]').count();
+  await ask(p,f,'How do I view the last 21 days of orders?');
+  await f.locator('[data-speaker=assistant]').nth(count).getByText('I don’t have a reliable answer. You can keep asking questions.',{exact:true}).waitFor();
+  await f.locator('#language').selectOption('sw');
+  for(const q of [sw,swAlias])await answer(q,'sw');
+  await a.card.getByLabel('Knowledge entry').selectOption('');
+  for(const [label,value] of Object.entries({
+    'Knowledge ID':'conflicting-period','English question':en,'English answer':'Conflicting fictional steps.',
+    'English source':'Conflicting order guide','Kiswahili question':sw,'Kiswahili answer':'Hatua tofauti za kubuni.','Kiswahili source':'Mwongozo tofauti'
+  }))await a.card.getByLabel(label,{exact:true}).fill(value);
+  await a.card.getByRole('button',{name:'Save knowledge draft'}).click();
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await p.bringToFront();await f.locator('#language').selectOption('en');
+  await ask(p,f,en);
+  const latest=f.locator('[data-speaker=assistant]').last();
+  await latest.getByText('Which task do you need help with: finding balances or viewing orders?',{exact:true}).waitFor().catch(async error=>{throw new Error('Conflict reply: '+await latest.textContent(),{cause:error});});
+  assert(!(await latest.textContent()).includes('guide'));
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).click();
+  await a.card.getByRole('button',{name:'Publish knowledge draft'}).waitFor();
+  await a.card.getByLabel('Knowledge entry').selectOption('stock-guide');
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).click();
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor({state:'hidden'});
+  await p.bringToFront();await f.locator('#language').selectOption('en');
+  await ask(p,f,en);
+  await f.locator('[data-speaker=assistant]').last().getByText('I don’t have a reliable answer. You can keep asking questions.',{exact:true}).waitFor();
+});

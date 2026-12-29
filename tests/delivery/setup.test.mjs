@@ -620,12 +620,47 @@ test('managed website move leaves three old conversations actionable without mov
   await button(first,'Accept conversation').click();
   await first.getByText('Visitor: Still waiting on the first site.',{exact:true}).waitFor();
   assert.equal(await button(first,'Send reply').isVisible(),false);
-  for(const id of [waiting.c.id,assigned.c.id,closed.c.id]){
+  const transferIds=[waiting.c.id,assigned.c.id,closed.c.id], transferRequests=[];
+  for(const [index,id] of transferIds.entries()){
     await pick(first,id);
+    await first.getByText('Selected '+id,{exact:true}).waitFor();
     if(id===assigned.c.id)await first.getByText(/Original reply on the first site/).waitFor();
+    const transfer=button(first,id===closed.c.id?'Transfer inquiry':'Transfer conversation');
+    await transfer.waitFor();
     await first.getByLabel('Transfer to').selectOption('alder-orders');
-    await button(first,id===closed.c.id?'Transfer inquiry':'Transfer conversation').click();
+    const priorTransfers=(await disk()).conversations[id].transfers??0;
+    let arrived,release;
+    const held=new Promise(r=>{arrived=r;});
+    const gate=new Promise(r=>{release=r;});
+    await first.route(service+'/api/conversation/'+id+'/transfer',async route=>{
+      transferRequests.push([id,route.request().postDataJSON().recipient]);
+      const response=await route.fetch();
+      assert.equal(response.status(),200);
+      arrived();
+      await gate;
+      await route.fulfill({response});
+    },{times:1});
+    try{
+      await transfer.click();await held;
+      const nextId=transferIds[index+1]??transferIds[0];
+      const nextButton=first.locator('#c-'+nextId).getByRole('button');
+      await nextButton.waitFor();
+      // The former UI left this button clickable but silently ignored its selection.
+      if(await nextButton.isEnabled()){
+        await nextButton.click();
+        assert.fail('While transfer response was held, a visible clickable selection did not transition: '+await first.locator('#current').textContent());
+      }
+      await first.locator('#status').getByText('Transferring. Wait for confirmation before selecting another conversation.',{exact:true}).waitFor();
+      assert.equal(await first.locator('#current').textContent(),'Selected '+id);
+      assert(await transfer.isDisabled()||!(await transfer.isVisible()));
+    }finally{release();}
+    await first.locator('#status').getByText('Conversation transferred.',{exact:true}).waitFor();
+    await first.locator('#c-'+(transferIds[index+1]??transferIds[0])).getByRole('button').and(first.locator(':enabled')).waitFor();
+    const saved=(await disk()).conversations[id];
+    assert.equal(saved.assignedTo,'alder-orders');
+    assert.equal(saved.transfers,priorTransfers+1);
   }
+  assert.deepEqual(transferRequests,transferIds.map(id=>[id,'alder-orders']));
   const second=await seat('alder-orders');
   const archiveResponses=[];
   await second.route(service+'/api/conversation/*/trial-archive',async route=>{
