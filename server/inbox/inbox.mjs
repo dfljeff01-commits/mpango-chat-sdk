@@ -64,6 +64,7 @@ function showReason(key){
 }
 function threadStatus(k) {threadKey=k;el('thread-status').textContent=tr(k);}
 function localize() {
+  localizeCallbacks();
   document.documentElement.lang=lang;
   el('language').value=lang;
   document.querySelector('h1').textContent=tr('MPANGO CHAT agent inbox');
@@ -98,6 +99,7 @@ function signedIn(info) {
 }
 function signedOut(text) {
   el('recovery-actions').hidden=true;
+  resetCallbacks();
   token=undefined;
   selected=undefined;
   accepted=false;
@@ -150,6 +152,7 @@ function select(id) {
   el('current').textContent=tr('Selected')+' '+id;
 }
 async function refresh() {
+  if(token&&!el('callbacks').hidden)void refreshCallbacks();
   if (!token || refreshBusy) return;
   refreshBusy=true;
   const activeToken=token;
@@ -340,7 +343,6 @@ el('end').addEventListener('click',()=>void lifecycle('close'));
 el('language').addEventListener('change',e=>{
   lang=e.target.value;sessionStorage.setItem('mpango-agent-language',lang);localize();void refresh();
 });
-localize();
 el('logout').addEventListener('click',async()=>{
   if (!token||busy) return;
   busy=true;
@@ -350,6 +352,145 @@ el('logout').addEventListener('click',async()=>{
     signedOut(err.status===401?'Signed out.':'Signed out here. The offline service could not confirm revocation.');
   } finally {el('logout').disabled=false;}
 });
+const cbWords={
+  list:['Callback work list','Orodha ya ufuatiliaji'], shop:['Shop','Duka'],app:['Application','Programu'],
+  state:['Status','Hali'],owner:['Owner','Mhudumu'],all:['All','Zote'],unassigned:['Unassigned','Haijapangiwa'],
+  pending:['Pending','Inasubiri'],not_reached:['Not reached','Hakupatikana'],contacted:['Contacted','Amewasiliana'],
+  resolved:['Resolved','Imetatuliwa'],archived:['Archived','Imehifadhiwa'],phone:['Phone','Simu'],in_person:['In person','Ana kwa ana'],
+  reveal:['Show contact details','Onyesha mawasiliano'],hide:['Hide contact details','Ficha mawasiliano'],
+  action:['Action','Kitendo'],choose:['Choose an action','Chagua kitendo'],save:['Save callback action','Hifadhi kitendo'],
+  claim:['Take ownership','Chukua jukumu'],transfer:['Transfer to','Hamishia kwa'],archive:['Archive','Hifadhi'],
+  duplicate:['Duplicate','Nakala'],withdrawn:['Withdrawn','Imeondolewa'],no_further_action:['No further action','Hakuna hatua nyingine'],
+  saved:['Saved.','Imehifadhiwa.'], stale:['Request changed. Review the current details.','Ombi limebadilika. Kagua maelezo ya sasa.'],
+  failed:['Save not confirmed. Retry the same action.','Hifadhi haijathibitishwa. Jaribu tena kitendo kilekile.'],
+  empty:['No callback requests match.','Hakuna maombi yanayolingana.']
+};
+const cbTr=k=>cbWords[k]?.[lang==='sw'?1:0]??k;
+const filters=['shop','app','state','owner'];
+let cbRows=[],cbDetail,cbRead=false,cbWrite=false,cbReveal=false,cbRetry,cbSelected,cbContact;
+function localizeCallbacks(){
+  for(const [id,key] of [['callbacks-toggle','list'],['cb-shop-label','shop'],['cb-app-label','app'],['cb-state-label','state'],['cb-owner-label','owner'],['cb-action-text','action'],['cb-save','save']])
+    el(id).textContent=cbTr(key);
+  if(!el('callbacks').hidden){renderCallbackList();renderCallbackDetail();}
+}
+function resetCallbacks(){
+  cbRows=[];cbDetail=cbSelected=cbRetry=undefined;cbReveal=false;cbContact=undefined;
+  el('callbacks').hidden=true;el('callbacks-toggle').setAttribute('aria-expanded','false');
+  el('cb-status').textContent='';el('cb-results').replaceChildren();renderCallbackDetail();
+}
+function option(value,label){
+  const item=document.createElement('option');item.value=value;item.textContent=label;return item;
+}
+function renderCallbackList(){
+  for(const key of filters){
+    const select=el('cb-'+key), old=select.value;
+    const values=[...new Set(cbRows.map(r=>(key==='state'?r.status:r[key])??'unassigned'))].sort();
+    select.replaceChildren(option('',cbTr('all')),...values.map(x=>option(x,cbTr(x))));
+    if(values.includes(old))select.value=old;
+  }
+  const values=Object.fromEntries(filters.map(k=>[k,el('cb-'+k).value]));
+  const matches=cbRows.filter(r=>filters.every(k=>!values[k]||values[k]===((k==='state'?r.status:r[k])??'unassigned')));
+  el('cb-results').replaceChildren();
+  for(const row of matches){
+    const li=document.createElement('li'), button=document.createElement('button');button.type='button';
+    button.dataset.receipt=row.receipt;button.textContent=row.receipt+' · '+row.app+' · '+cbTr(row.status);
+    button.disabled=cbWrite;button.setAttribute('aria-pressed',String(cbSelected===row.receipt));
+    button.addEventListener('click',()=>{
+      cbSelected=row.receipt;cbReveal=false;cbContact=undefined;cbDetail=cbRetry=undefined;
+      el('cb-status').textContent='';renderCallbackDetail();void refreshCallbacks();
+    });
+    li.append(button);el('cb-results').append(li);
+  }
+  if(!matches.length){const li=document.createElement('li');li.textContent=cbTr('empty');el('cb-results').append(li);}
+}
+function renderCallbackDetail(){
+  const d=cbDetail;
+  el('cb-details').hidden=!d;
+  el('cb-info').textContent=d?[d.shop,d.app,cbTr(d.method),d.at,cbTr(d.status),d.owner??cbTr('unassigned')].join(' · '):'';
+  el('cb-selected').textContent=d?.receipt??'';
+  el('cb-private').textContent=d?.summary??'';
+  el('cb-contact').textContent=cbReveal&&d?.mine?cbContact??'':'';
+  el('cb-contact').hidden=!cbReveal||!d?.mine;
+  el('cb-view-contact').hidden=!d?.mine;
+  el('cb-view-contact').textContent=cbTr(cbReveal?'hide':'reveal');
+  const history=el('cb-history');history.replaceChildren();
+  for(const row of d?.history??[]){
+    const li=document.createElement('li');li.textContent=[row.at,row.by,cbTr(row.action),row.value&&cbTr(row.value)].filter(Boolean).join(' · ');history.append(li);
+  }
+  const actions=el('cb-action'), old=actions.value;
+  const options=[option('',cbTr('choose'))];
+  if(d&&d.status!=='archived'){
+    if(!d.owner)options.push(option('claim',cbTr('claim')));
+    if(d.mine){
+      for(const seat of d.seats.filter(x=>x!==d.owner))options.push(option('transfer:'+seat,cbTr('transfer')+' '+seat));
+      const next={pending:['not_reached','contacted'],not_reached:['not_reached','contacted'],contacted:['resolved']};
+      for(const val of next[d.status]??[])options.push(option('result:'+val,cbTr(val)));
+      for(const why of ['duplicate','withdrawn','no_further_action'])options.push(option('archive:'+why,cbTr('archive')+' · '+cbTr(why)));
+    }
+  }
+  actions.replaceChildren(...options);
+  if(options.some(x=>x.value===old))actions.value=old;
+  el('cb-action-label').hidden=options.length===1;el('cb-save').hidden=options.length===1;
+  el('cb-save').disabled=cbWrite;actions.disabled=cbWrite;
+}
+async function refreshCallbacks(){
+  if(cbRead||cbWrite||!token||el('callbacks').hidden)return;
+  cbRead=true;
+  const who=token;
+  try{
+    const {items}=await api('callbacks');
+    if(who!==token||el('callbacks').hidden)return;
+    if(JSON.stringify(items)!==JSON.stringify(cbRows)){cbRows=items;renderCallbackList();}
+    const selected=cbSelected;
+    if(!selected)return;
+    const latest=items.find(x=>x.receipt===selected);
+    if(!latest){cbSelected=cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();return;}
+    if(cbDetail?.revision===latest.revision&&cbDetail?.owner===latest.owner)return;
+    const prior=cbDetail;
+    cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();
+    const d=await api('callbacks/'+selected);
+    if(who===token&&selected===cbSelected&&!el('callbacks').hidden){
+      if(prior&&prior.revision!==d.revision)el('cb-status').textContent=cbTr('stale');
+      cbDetail=d;renderCallbackDetail();
+    }
+  }catch{
+    if(cbDetail){cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();}
+  }finally{cbRead=false;}
+}
+el('callbacks-toggle').addEventListener('click',()=>{
+  if(!el('callbacks').hidden){resetCallbacks();return;}
+  el('callbacks').hidden=false;el('callbacks-toggle').setAttribute('aria-expanded','true');
+  localizeCallbacks();void refreshCallbacks();
+});
+for(const id of filters)el('cb-'+id).addEventListener('change',renderCallbackList);
+el('cb-view-contact').addEventListener('click',async()=>{
+  const who=token,d=cbDetail;
+  if(cbReveal){cbReveal=false;cbContact=undefined;renderCallbackDetail();return;}
+  if(!d?.mine)return;
+  try{
+    const value=await api('callbacks/'+d.receipt+'/contact');
+    if(who===token&&d===cbDetail){cbContact=value.contact;cbReveal=true;renderCallbackDetail();}
+  }catch{if(who===token){cbReveal=false;cbContact=undefined;el('cb-status').textContent=cbTr('stale');void refreshCallbacks();}}
+});
+el('cb-save').addEventListener('click',async()=>{
+  const d=cbDetail, who=token, choice=el('cb-action').value;
+  if(!d||!choice||cbWrite)return;
+  const [action,value]=choice.split(':');
+  if(!cbRetry||cbRetry.id!==d.receipt||cbRetry.revision!==d.revision||cbRetry.action!==action||cbRetry.value!==(value??null))
+    cbRetry={id:d.receipt,revision:d.revision,action,value:value??null,requestId:crypto.randomUUID()};
+  cbWrite=true;renderCallbackDetail();
+  try{
+    await api('callbacks/'+d.receipt,cbRetry);
+    if(token===who){cbRetry=undefined;cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();el('cb-status').textContent=cbTr('saved');}
+  }catch(error){
+    if(token===who){
+      if(error.status===409||error.status===403){cbRetry=cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();el('cb-status').textContent=cbTr('stale');}
+      else el('cb-status').textContent=cbTr('failed');
+    }
+  }finally{cbWrite=false;if(token===who){renderCallbackDetail();void refreshCallbacks();}}
+});
+
+localize();
 async function restore() {
   if (!token || restoring || !el('workspace').hidden) return;
   restoring=true;

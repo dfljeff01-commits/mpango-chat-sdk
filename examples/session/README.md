@@ -105,3 +105,19 @@ Do not use real contact details. The local state file holds only the confirmed
 summary and necessary contact detail, accessible to the service. Contact
 details are not in chat transcripts, inbox projections, receipts, or model input.
 This step does not yet give agents a follow-up work queue.
+
+### Agent callback work list
+
+Sign in with a synthetic seat for the callback's shop and app, and open
+**Callback work list**. The filters cover shop, application, status, and
+owner. A seat allowed on the application can claim an unowned callback. Only
+the current owner can see the summary, reveal contact details on demand,
+transfer it to another eligible seat, or record an outcome. After a seat
+loses app access it no longer has the case; eligible staff can reclaim a case
+whose former owner lost access. The case is separate from the live inbox
+and does not require a chat reply.
+
+Log **Not reached** for an unsuccessful attempt, **Contacted** for actual
+contact, and then **Resolved** when appropriate. An archive reason is not a
+contact outcome. A stale concurrent edit is rejected and the current record
+is read back. This demo never places a call or sends a message.

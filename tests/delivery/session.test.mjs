@@ -334,7 +334,7 @@ async function selfHelpFixture(t,{held=false}={}){
   const browser=await launch();
   t.after(async()=>{await browser.close();await rm(temp,{recursive:true,force:true});});
   const disk=async()=>JSON.parse(await readFile(file,'utf8'));
-  async function shop(org,answer){
+  async function shop(org,answer,{backup}={}){
     const p=await page(browser,service+'/setup');
     await p.getByLabel('Administrator code').fill((await disk()).setupAdmins[org]);
     await p.getByRole('button',{name:'Sign in to setup'}).click();
@@ -343,6 +343,7 @@ async function selfHelpFixture(t,{held=false}={}){
     await p.getByLabel('App ID').fill('help');
     await p.getByLabel('Site origin').fill(host);
     await p.getByLabel('Receiving group').selectOption((await disk()).accounts.find(a=>a.org===org).id);
+    if(backup)await p.getByLabel('Backup agent').selectOption(backup);
     await p.getByLabel('Support type').selectOption('member');
     await p.getByRole('button',{name:'Create preview'}).click();
     const card=p.locator('article').filter({has:p.getByRole('heading',{name:org+' Help',exact:true})});
@@ -568,4 +569,113 @@ test('V5 callback: consent and a member switch leave no request or draft in the 
   assert.equal(await f.getByLabel('Fictional phone number').inputValue(),'');
   assert.equal(await f.getByLabel('I agree to save these details for follow-up.').isChecked(),false);
   assert.equal(conversations(await h.disk()).some(c=>c.callbacks?.length),false);
+});
+
+test('V5 callback inbox: no live reply required, scoped contact, owner handoff and distinct outcomes',async t=>{
+  const h=await selfHelpFixture(t);
+  const people=(await h.disk()).accounts.filter(x=>x.org==='alder');
+  const [primary,backup]=people;
+  const a=await h.shop('alder','Fictional guide.',{backup:backup.id});
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);
+  await identity(p,linden);const f=await open(p);
+  await f.getByRole('button',{name:'Request a callback'}).click();
+  await f.getByLabel('Fictional phone number').fill('202-555-0145');
+  await f.getByLabel('Issue summary').fill('A fictional order guide follow-up.');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  await f.getByRole('button',{name:'Confirm callback'}).click();
+  const receiptText=f.locator('#callback-status span');
+  await receiptText.waitFor();
+  const receipt=(await receiptText.textContent()).split(': ')[1];
+  const caseRow=(tab)=>tab.getByRole('button',{name:new RegExp('^'+receipt)});
+  const select=async(tab)=>{await tab.getByRole('button',{name:'Callback work list'}).click();await caseRow(tab).click();};
+  const apply=async(tab,value)=>{
+    await tab.locator('#cb-action').selectOption(value);
+    await tab.getByRole('button',{name:'Save callback action'}).click();
+  };
+  const bad=await signIn(h.browser,(await h.disk()).accounts.find(x=>x.org==='willow').code);
+  await bad.getByRole('button',{name:'Callback work list'}).click();
+  assert.equal(await caseRow(bad).count(),0);
+  const desk=await signIn(h.browser,primary.code);
+  await select(desk);
+  await desk.getByText(receipt,{exact:true}).waitFor();
+  assert.equal(await desk.getByText('202-555-0145',{exact:true}).count(),0);
+  await apply(desk,'claim');
+  await desk.getByText('A fictional order guide follow-up.',{exact:true}).waitFor();
+  assert.equal(await desk.getByText('202-555-0145',{exact:true}).count(),0);
+  await desk.getByRole('button',{name:'Show contact details'}).click();
+  await desk.getByText('202-555-0145',{exact:true}).waitFor();
+  await apply(desk,'result:not_reached');
+  await caseRow(desk).getByText(/Not reached/).waitFor();
+  await apply(desk,'transfer:'+backup.id);
+  await desk.getByText('A fictional order guide follow-up.',{exact:true}).waitFor({state:'detached'});
+  const next=await signIn(h.browser,backup.code);
+  await select(next);
+  await next.getByText('A fictional order guide follow-up.',{exact:true}).waitFor();
+  await apply(next,'result:contacted');
+  await caseRow(next).getByText(/Contacted/).waitFor();
+  await apply(next,'result:resolved');
+  await caseRow(next).getByText(/Resolved/).waitFor();
+  const saved=conversations(await h.disk()).find(c=>c.app==='alder_help');
+  assert.equal(saved.queuedAt,undefined);
+  assert.equal(saved.trial,undefined);
+  assert.deepEqual(saved.callbacks[0].history.map(x=>x.action),['claim','result','transfer','result','result']);
+  await next.locator('#language').selectOption('sw');
+  await next.getByRole('button',{name:'Orodha ya ufuatiliaji'}).waitFor();
+  await next.locator('#cb-state').selectOption('resolved');
+  await caseRow(next).getByText(/Imetatuliwa/).waitFor();
+  await a.card.getByRole('button',{name:'Edit routing and website'}).click();
+  await a.card.getByLabel('Relief seat').selectOption('');
+  await a.card.getByRole('button',{name:'Save routing'}).click();
+  await caseRow(next).waitFor({state:'detached'});
+  await desk.locator('#cb-action').selectOption('claim');
+  await desk.getByRole('button',{name:'Save callback action'}).click();
+  await desk.getByText('A fictional order guide follow-up.',{exact:true}).waitFor();
+  await apply(desk,'archive:no_further_action');
+  await caseRow(desk).getByText(/Archived/).waitFor();
+  const [archived]=conversations(await h.disk()).find(c=>c.app==='alder_help').callbacks;
+  assert.equal(archived.status,'archived');
+  assert.equal(archived.history.at(-1).value,'no_further_action');
+  assert.equal(archived.history.filter(x=>x.value==='contacted').length,1);
+  await h.restart();
+  await desk.reload();
+  await select(desk);
+  await caseRow(desk).getByText(/Archived/).waitFor();
+});
+
+test('V5 callback inbox: stale competing claim is rejected without overwriting',async t=>{
+  const h=await selfHelpFixture(t);
+  const [one,two]=(await h.disk()).accounts.filter(x=>x.org==='alder');
+  const a=await h.shop('alder','Fictional help.',{backup:two.id});
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);const f=await open(p);
+  await f.getByRole('button',{name:'Request a callback'}).click();
+  await f.getByLabel('Issue summary').fill('Synthetic request for the owner race.');
+  await f.getByLabel('Fictional phone number').fill('202-555-0146');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  await f.getByRole('button',{name:'Confirm callback'}).click();
+  await f.locator('#callback-status span').waitFor();
+  const first=await signIn(h.browser,one.code), second=await signIn(h.browser,two.code);
+  for(const tab of [first,second]){
+    await tab.getByRole('button',{name:'Callback work list'}).click();
+    await tab.getByRole('button',{name:/^CB-/}).click();
+    await tab.locator('#cb-action').selectOption('claim');
+  }
+  let release, held;
+  const blocked=new Promise(resolve=>{held=resolve;});
+  await second.route('**/api/callbacks/CB-*',async route=>{
+    if(route.request().method()!=='POST')return route.continue();
+    await new Promise(resolve=>{release=resolve;held();});
+    await route.continue();
+  });
+  await second.getByRole('button',{name:'Save callback action'}).click();
+  await blocked;
+  await first.getByRole('button',{name:'Save callback action'}).click();
+  await first.getByText('Synthetic request for the owner race.',{exact:true}).waitFor();
+  release();
+  await second.getByText('Request changed. Review the current details.',{exact:true}).waitFor();
+  const [saved]=conversations(await h.disk()).find(c=>c.app==='alder_help').callbacks;
+  assert.equal(saved.owner,one.id);assert.equal(saved.revision,1);assert.equal(saved.history.length,1);
 });

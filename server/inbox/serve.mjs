@@ -279,6 +279,56 @@ async function dispatch(req,res,path,data,assistantOptions) {
     mutate(next=>{delete next.agents[token];delete next.guests[token];});
     return json(res,200,{ok:true});
   }
+  if(path==='/api/callbacks'||path.startsWith('/api/callbacks/')){
+    if(!account)return apiError(res,401,'Sign in to the inbox');
+    const seats=chat=>state.accounts.filter(a=>authorized(a,chat)).map(a=>a.id);
+    const cases=Object.values(state.conversations).filter(chat=>authorized(account,chat)&&
+      apps.get(chat.app)?.org===chat.org).flatMap(chat=>(chat.callbacks??[]).map(item=>({chat,item})));
+    const meta=(chat,item)=>({receipt:item.receipt,shop:chat.org,app:chat.app,method:item.method,
+      at:item.consentedAt,status:item.status??'pending',revision:item.revision??0,
+      owner:seats(chat).includes(item.owner)?item.owner:null});
+    if(path==='/api/callbacks'&&method==='GET')
+      return json(res,200,{items:cases.map(({chat,item})=>meta(chat,item))});
+    const [,id,detail]=/^\/api\/callbacks\/(CB-[0-9a-f-]{36})(?:\/(contact))?$/u.exec(path)??[];
+    const hit=cases.find(({item})=>item.receipt===id);
+    if(!hit)return apiError(res,404,'Callback not found');
+    const {chat,item}=hit, info=meta(chat,item), eligible=seats(chat);
+    if(detail)return method==='GET'&&info.owner===account.id?json(res,200,{contact:item.contact}):
+      apiError(res,404,'Callback detail not available');
+    if(method==='GET'){
+      return json(res,200,{...info,seats:eligible,mine:info.owner===account.id,
+        ...(info.owner===account.id?{summary:item.summary,
+          history:(item.history??[]).map(({by,at,action,value})=>({by,at,action,value}))}:{})});
+    }
+    if(method!=='POST')return apiError(res,405,'Method not allowed');
+    const requestId=data?.requestId, action=data?.action;
+    const value=data?.value??null;
+    if(typeof requestId!=='string'||!/^[0-9a-f-]{36}$/u.test(requestId)||!Number.isSafeInteger(data?.revision))
+      return apiError(res,400,'Invalid callback action');
+    const duplicate=item.history?.find(h=>h.requestId===requestId);
+    if(duplicate)return duplicate.by===account.id&&duplicate.action===action&&duplicate.value===value?
+      json(res,200,{saved:true}):apiError(res,409,'Callback action differs from the saved request');
+    if(data.revision!==info.revision)return apiError(res,409,'Callback changed; reload before saving');
+    if(info.status==='archived')return apiError(res,409,'Callback archived');
+    const changes={};
+    if(action==='claim'&&value===null&&!info.owner)changes.owner=account.id;
+    else if(info.owner!==account.id)return apiError(res,403,'Only the current owner can update this request');
+    else if(action==='transfer'&&eligible.includes(value)&&value!==account.id)changes.owner=value;
+    else if(action==='result'){
+      const allowed={pending:['not_reached','contacted'],not_reached:['not_reached','contacted'],contacted:['resolved'],resolved:[]};
+      if(!allowed[info.status]?.includes(value))return apiError(res,409,'Not a valid follow-up result');
+      changes.status=value;
+    }else if(action==='archive'&&['duplicate','withdrawn','no_further_action'].includes(value))
+      changes.status='archived';
+    else return apiError(res,400,'Invalid callback action');
+    const at=new Date().toISOString();
+    mutate(next=>{
+      const current=next.conversations[chat.id].callbacks.find(x=>x.receipt===item.receipt);
+      Object.assign(current,changes,{revision:info.revision+1});
+      (current.history??=[]).push({requestId,at,by:account.id,action,value});
+    });
+    return json(res,200,{saved:true});
+  }
   if (path==='/api/inbox' && method==='GET') {
     if (!account) return apiError(res,401,'Sign in to the inbox');
     return json(res,200,{conversations:Object.values(state.conversations)
