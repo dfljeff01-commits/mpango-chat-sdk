@@ -24,13 +24,26 @@ const formerSite=(chat,row=apps.get(chat.app))=>Boolean(
 const internalActions=new Set(['take','transfer','close','trial-archive']);
 const assistantFor=chat=>{
   const row=apps.get(chat.app);
-  return !chat.member&&appActive(chat)&&(row.managed?row.assistant===true:
-    assistantEnabled&&row.assistant!==false&&(!assistantApps||assistantApps.has(chat.app)));
+  return appActive(chat)&&(row.managed?row.assistant===true&&Boolean(row.memberOrigin)===Boolean(chat.member):
+    !chat.member&&assistantEnabled&&row.assistant!==false&&(!assistantApps||assistantApps.has(chat.app)));
 };
 const eligibleEvidence=(chat,query)=>{
   const row=apps.get(chat.app);
   return row.managed?evidence(managedSources(row),chat,query,true):assistantEvidence(knowledgeFile,apps,chat,query);
 };
+function visitorHistory(chat){
+  if(!chat.member)return chat.messages;
+  const row=apps.get(chat.app);
+  const questions=new Map(chat.messages.filter(m=>m.role==='visitor').map(m=>[m.id,m.text]));
+  return chat.messages.filter(m=>{
+    if(m.role!=='assistant')return true;
+    if(!row?.managed||!row.assistant||!appActive(chat)||m.memberReplyGate!==(row.autoReplyGate??0))return false;
+    if(m.kind!=='answer')return true;
+    const found=eligibleEvidence(chat,{language:m.language,question:questions.get(m.replyTo)});
+    return found.length===1&&found[0].id===m.entryId&&found[0].version===m.version&&
+      found[0].source===m.source&&found[0].answer===m.text;
+  });
+}
 const guestWrites=new Map();
 function orderedVisitorWrite(id,work) {
   let lane=guestWrites.get(id);
@@ -56,6 +69,11 @@ const fallbackText={
   sw:'Sina jibu la kuaminika. Unaweza kuomba msaada wa mhudumu.'
 };
 
+const memberFallback={
+  en:'I don’t have a reliable answer. You can keep asking questions.',
+  sw:'Sina jibu la kuaminika. Unaweza kuendelea kuuliza maswali.'
+};
+
 const lookup=(object,key)=>Object.hasOwn(object,key) ? object[key] : undefined;
 // Waiting is a request, not evidence of an online or assigned agent.
 function reception(chat){
@@ -67,7 +85,7 @@ function reception(chat){
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
-const presentMessage=({agentId,...message},account,managed=false)=>{
+const presentMessage=({agentId,memberReplyGate,...message},account,managed=false)=>{
   if(!account||message.role!=='agent')return message;
   return {...message,...(managed&&agentId&&state.accounts.some(a=>a.id===agentId&&a.org===account.org)?{originalSeat:agentId}:{}),author:agentId===account.id?'self':
     state.accounts.some(a=>a.id===agentId)?'other':'unknown'};
@@ -308,7 +326,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
     return json(res,200,{ok:true});
   }
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
-  if (method==='GET' && !action) return json(res,200,{messages:chat.messages.map(m=>presentMessage(m,account,apps.get(chat.app)?.managed)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
+  if (method==='GET' && !action) return json(res,200,{messages:(account?chat.messages:visitorHistory(chat)).map(m=>presentMessage(m,account,apps.get(chat.app)?.managed)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat)&&!internalOnly,
     ...(account&&retired?{formerSite:true}:{}),
     ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp),
@@ -435,9 +453,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
       }
       if(!account&&chat.member&&apps.get(chat.app)?.managed){
         const row=apps.get(chat.app);
-      if(formerSite(chat,row))return memberError(res,401);
-      const identity=await memberIdentity(req,row);
-        if(identity.status||identity.member!==chat.member)return memberError(res,identity.status??401);
+        if(formerSite(chat,row))return memberError(res,401);
+        const identity=await memberIdentity(req,row);
+        if(identity.status||row.org!==chat.org||identity.member!==chat.member)return memberError(res,identity.status??401);
       }
       const active=lookup(state.conversations,id);
       if(!active)return apiError(res,409,'Conversation ended');
@@ -471,9 +489,14 @@ async function dispatch(req,res,path,data,assistantOptions) {
         const query={language,question:message.text};
         const registration=apps.get(active.app), gate=registration?.autoReplyGate??0;
         let selected=await decideReply(eligibleEvidence(active,query),assistantOptions);
-        const allowed=!active.guestScope||(await guestIdentity(req,apps.get(active.app))).scope===active.guestScope;
+        const latestApp=apps.get(active.app);
+        const verified=active.member?await memberIdentity(req,latestApp):null;
+        const allowed=active.member?
+          verified.member===active.member&&latestApp?.org===active.org:
+          (!active.guestScope||(await guestIdentity(req,latestApp)).scope===active.guestScope)&&
+            lookup(state.guests,token)===id;
         const current=lookup(state.conversations,id);
-        if(allowed&&lookup(state.guests,token)===id&&current&&reception(current)==='assistant'&&
+        if(allowed&&current&&(!active.member||current.member===active.member&&apps.get(active.app)===latestApp)&&reception(current)==='assistant'&&
           (!registration.managed||(apps.get(active.app)?.autoReplyGate??0)===gate)){
           // Reopen the catalog immediately before the synchronous commit.
           // Compare the evidence for this same question, scope and language.
@@ -482,7 +505,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
             const e=fresh[0];
             if(fresh.length!==1||e.id!==selected.entryId||e.language!==language){
               selected={kind:'fallback'};
-            }else if(registration.managed){
+            }else if(registration.managed&&!active.member){
               // The selector chose this entry, not its wording. Use only
               // the currently published matching snapshot of the same entry.
               selected={kind:'answer',entryId:e.id,text:e.answer,source:e.source,version:e.version};
@@ -491,7 +514,8 @@ async function dispatch(req,res,path,data,assistantOptions) {
             }
           }
           const answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
-            text:selected.text??fallbackText[language],replyTo:message.id};
+            ...(active.member?{memberReplyGate:gate}:{}),
+            text:selected.text??(active.member?memberFallback:fallbackText)[language],replyTo:message.id};
           try {mutate(next=>{next.conversations[id].messages.push(answer);});}
           catch {console.error('Automatic reply was not saved. The visitor question is already recorded.');}
         }

@@ -61,7 +61,7 @@ for(const [org,seats] of setupOrganizations)for(const id of seats){
 }
 export function mountManaged(row){
   const member=row.supportMode==='member';
-  apps.set(row.id,{...row,managed:true,custom:true,assistant:!member&&row.assistant===true,trial:!member&&row.trial===true,
+  apps.set(row.id,{...row,managed:true,custom:true,assistant:row.assistant===true,trial:!member&&row.trial===true,
     ...(member?{memberOrigin:row.origin}:{}),knowledgeScope:row.id,parents:[row.origin]});
 }
 

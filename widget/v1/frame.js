@@ -48,6 +48,7 @@
     "Trial inquiry received. Waiting for a human agent.":"Ombi la jaribio limepokelewa. Unasubiri mhudumu.",
     "Trial inquiry received and accepted by an agent.":"Ombi la jaribio limepokelewa na mhudumu.",
     "Trial inquiry received. Conversation ended.":"Ombi la jaribio limepokelewa. Mazungumzo yamefungwa.",
+    "Local self-help · Use fictional data only":"Msaada wa kujihudumia wa ndani · Tumia taarifa za kubuni tu",
     "Language":"Lugha", "Chat with us":"Zungumza nasi", "Customer support":"Huduma kwa wateja",
     "Close chat":"Funga mazungumzo", "Conversation":"Mazungumzo", "Message":"Ujumbe",
     "Compose message":"Andika ujumbe", "Write a message…":"Andika ujumbe…", "Send":"Tuma",
@@ -134,7 +135,7 @@
     input.labels[0].textContent=translate("Message");
     input.placeholder=translate("Write a message…");
     if(sendButton.lastChild?.nodeType===Node.TEXT_NODE) sendButton.lastChild.nodeValue=" "+translate("Send");
-    document.querySelector(".disclaimer").textContent=translate("Local human support · Use fictional data only");
+    document.querySelector(".disclaimer").textContent=translate(member&&reception==="assistant"?"Local self-help · Use fictional data only":"Local human support · Use fictional data only");
     get("leave").textContent=translate("End visitor session");
     get("new").textContent=translate("Start a new conversation");
     get("new").hidden=paused||!closed;
@@ -329,7 +330,7 @@
     try {
       const snapshot=await api(thread());
       const {messages}=snapshot;
-      if (prior!==session || dialog.hidden || document.hidden) return;
+      if (prior!==session || lifetime.signal.aborted || dialog.hidden || document.hidden) return;
       availability(snapshot.appDisabled!==true);
       if (closed!==snapshot.closed || transfers!==snapshot.transfers || reception!==snapshot.reception){
         closed=snapshot.closed;transfers=snapshot.transfers;
@@ -339,6 +340,15 @@
           if((progress[snapshot.reception]??0)>=(progress[reception]??0))reception=snapshot.reception;
         }else if(closed)reception="closed";
         presentation();
+      }
+      if(member){
+        const current=new Set(messages.map(m=>m.id));
+        for(const [id,label] of rendered){
+          if(label.parentElement.dataset.speaker==="assistant"&&!current.has(id)){
+            label.parentElement.remove();
+            rendered.delete(id);
+          }
+        }
       }
       const seen=[];
       for (const m of messages) {

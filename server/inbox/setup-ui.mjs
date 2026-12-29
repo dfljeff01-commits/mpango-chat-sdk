@@ -346,7 +346,7 @@ by('usage-open').onclick=()=>{
 };
 function knowledgeEditor(owner,initial){
   let row=initial;
-  const section=el('section'), open=el('button','Manage local knowledge'), panel=el('section');
+  const section=el('section'), open=el('button',row.supportMode==='member'?'Manage signed-in self-help':'Manage local knowledge'), panel=el('section');
   open.type='button';open.setAttribute('aria-expanded','false');panel.hidden=true;
   open.onclick=()=>{panel.hidden=!panel.hidden;open.setAttribute('aria-expanded',String(!panel.hidden));};
   section.append(open,panel);
@@ -413,9 +413,13 @@ function knowledgeEditor(owner,initial){
         ()=>void change('restore',{entryId:selected,version:v.number},'Earlier knowledge published as a new version.',selected)));
       list.append(li);
     }
-    const toggle=makeButton(row.assistant?'Disable local assistant':'Enable local assistant',
-      ()=>void change('toggle',{enabled:!row.assistant},row.assistant?'Local assistant disabled. Human reception remains.':'Local assistant enabled for this app.',selected));
-    panel.replaceChildren(el('p','Only published answers from this application reach visitors. Preview and drafts stay private.'),
+    const member=row.supportMode==='member';
+    const labelText=member?(row.assistant?'Disable signed-in self-help':'Enable signed-in self-help'):
+      (row.assistant?'Disable local assistant':'Enable local assistant');
+    const toggle=makeButton(labelText,()=>void change('toggle',{enabled:!row.assistant},
+      row.assistant?'Local assistant disabled. Human reception remains.':'Local assistant enabled for this app.',selected));
+    panel.replaceChildren(el('p',member?'Self-help is off until enabled for this application. Answers use only this application’s published knowledge for signed-in members. Disabling restores manual reception.':
+      'Only published answers from this application reach visitors. Preview and drafts stay private.'),
       toggle,label,form,preview,withdraw,el('h4','Knowledge versions'),list);
     editor.track(form);
   }
@@ -599,7 +603,7 @@ function makeEditor(kind,owner,row,teams,heading){
 function appCard(owner,row,teams){
   const card=el('article'),heading=el('h3',row.title),overview=appOverview(owner,row);
   const editors={};
-  for(const kind of row.supportMode==='member'?['routing','brand']:['routing','knowledge','brand']){
+  for(const kind of ['routing','knowledge','brand']){
     editors[kind]=makeEditor(kind,owner,row,teams,heading);
   }
   card.append(heading,overview,...Object.values(editors).map(e=>e.node));
@@ -623,7 +627,7 @@ function appOverview(owner,row){
   };
   overview.append(toggle,el('p','Before disabling, check the current work queue. Outstanding work stays assigned to an authorized seat. Unassigned work goes to the primary seat.'));
   const member=row.supportMode==='member';
-  overview.append(el('p',member?'Signed-in account help · Manual only · Host developer required':'Anonymous website'));
+  overview.append(el('p',member?(row.assistant?'Signed-in account help · Self-help enabled · Host developer required':'Signed-in account help · Manual only · Host developer required'):'Anonymous website'));
   for(const [label,code] of [['HTML snippet',row.html],['React snippet','useMpangoChat('+JSON.stringify(row.react)+');']]){
     const wrapper=el('label',label), textarea=el('textarea');
     textarea.readOnly=true;textarea.value=code;wrapper.append(textarea);
@@ -667,7 +671,7 @@ function integrationText(row,kind,now){
     '',
     'Application ID: '+row.id,
     'Website origin: '+row.origin,
-    'Support: '+(member?'Signed-in members · manual support':'Public visitors · no sign-in'),
+    'Support: '+(member?(row.assistant?'Signed-in members · self-help with published knowledge':'Signed-in members · manual support'):'Public visitors · no sign-in'),
     'Visitor language: '+(row.locale==='sw'?'Kiswahili':'English'),
     'Status at export: '+status,
     '',

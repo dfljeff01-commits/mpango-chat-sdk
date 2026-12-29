@@ -34,3 +34,24 @@ SESSION_MANAGED_SHOP=spruce:spruce_help:en node examples/session/serve.mjs
 On PowerShell: `$env:SESSION_MANAGED_SHOP='spruce:spruce_help:en'; node examples/session/serve.mjs`. The names “Linden / Lee” and “Linden / River” are the demo's two pretend accounts; the host maps them to the configured shop without consulting a browser-supplied member or app ID. Optionally set `SESSION_SECOND_SHOP=willow:willow_help:en` for the second shop's “Rowan / Lee” account. No server credential is needed in either snippet; the demo emits the same public HTML/React settings as Setup. The optional anonymous demo at `/saas/guest` still uses the frozen fixture, so supply the original `CHAT_APPS_FILE` to both processes if you want to run that additional lane. Without the managed variables, the existing V2.5 demo is unchanged.
 
 For a server-rendered host, tear down the previous embed before processing sign-out or a switch and render the snippet only for the confirmed account. For in-place account changes, notify `mpango:identity-changing` before switching and `mpango:identity-changed` only after the host session is established; a React host may instead unmount and remount the hook. An unavailable identity service leaves account help unavailable, not anonymous. The existing host help remains the fallback. This is a loopback-only teaching example, not production authentication.
+
+### Opt in to local self-help for a signed-in application
+
+The default is manual reception. In the fictional shop’s Setup card, open
+**Manage signed-in self-help**. Save a private English/Kiswahili question pair
+with a fictional answer and source for each language, publish the draft, then
+choose **Enable signed-in self-help**. Keep the application itself enabled.
+This setting belongs only to this application and does not bypass host sign-in.
+
+Without a support seat online, sign in to the host and ask the published
+question. Select the matching language in the widget. The reply is labelled
+as automated, with its published source and version. Try a different question:
+when there is no reliable match, the widget says so and lets the member ask
+again. This does not put them in a queue. The separate human request is still
+explicit. A reload does not answer the same saved message again.
+
+Withdraw an entry to stop showing the superseded answer on refresh; new questions
+cannot use drafts or withdrawn content. Disable signed-in self-help in the same
+card to return to ordinary manual reception. Try two fictional accounts,
+including sign-out or the fixture’s expiry button: a late answer must not reach
+the next account. The host’s own pages and form remain available.

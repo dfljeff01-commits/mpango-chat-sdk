@@ -101,7 +101,6 @@ export async function setup(req,res,path,{json,body,apiError,query}){
     const {id,action,entryId,values,version,revision,enabled}=await body(req,12288);
     const own=state.managedApps.find(a=>a.org===org&&a.id===id);
     if(!own)return apiError(res,404,'Choose an application from your shop.');
-    if(own.supportMode==='member')return apiError(res,409,'Signed-in help is manual only.');
     if(revision!==(own.knowledgeRevision??0))return apiError(res,409,'Knowledge changed. Reload setup before editing again.');
     const entries=structuredClone(own.managedKnowledge??[]);
     const updated={...own,managedKnowledge:entries,knowledgeRevision:revision+1};

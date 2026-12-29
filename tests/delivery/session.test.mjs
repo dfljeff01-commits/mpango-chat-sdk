@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -116,7 +116,7 @@ test('member help C2: account and company changes, sign-out, expiry and a held o
   await noOtherLane(f);
   await ask(p,f,'Same member name, other company.');
   await identity(p,'Signed out');
-  await p.locator('mpango-chat-host').waitFor({state:'detached'});
+  await p.locator('mpango-chat-host').waitFor({state:'hidden'});
   await identity(p,linden);
   f=await open(p);
   await read(f,'Old request already saved before switching.');
@@ -308,4 +308,142 @@ test('managed account help: new merchant, separate member and guest work, restar
   ]);
   assert(conversations(saved).filter(c=>c.member).every(c=>c.queuedAt&&!c.trial&&c.messages.every(m=>m.role!=='assistant')));
   assert(!JSON.stringify(saved).includes('unsent draft'));
+});
+
+async function selfHelpFixture(t,{held=false}={}){
+  const temp=await mkdtemp(join(tmpdir(),'member-self-help-')),file=join(temp,'state.json');
+  const config=fileURLToPath(new URL('examples/session/apps.json',root));
+  const runner=join(temp,'inference.mjs'), gate=join(temp,'infer');
+  if(held)await writeFile(runner,[
+    "import {writeFile,access} from 'node:fs/promises';",
+    "import {setTimeout as wait} from 'node:timers/promises';",
+    "import {startInbox} from "+JSON.stringify(new URL('server/inbox/serve.mjs',root).href)+";",
+    "startInbox({assistantTimeoutMs:12000,infer:async({candidates,signal})=>{",
+    "const gate="+JSON.stringify(gate)+";",
+    "await writeFile(gate+'.ready','1'); try{while(!signal.aborted){",
+    "try{await access(gate+'.release');break;}catch{await wait(30,null,{signal});}",
+    "}return candidates[0]?.id;}finally{await writeFile(gate+'.ended','1');}}});"
+  ].join('\n'));
+  await start(t,root,held?runner:'server/inbox/serve.mjs',[],service+'/setup',{
+    CHAT_APPS_FILE:config,CHAT_STATE_FILE:file,CHAT_SETUP:'1'
+  });
+  await start(t,root,'examples/session/serve.mjs',[],saas,{
+    CHAT_APPS_FILE:config,SESSION_MANAGED_SHOP:'alder:alder_help:en',SESSION_SECOND_SHOP:'willow:willow_help:en'
+  });
+  const browser=await launch();
+  t.after(async()=>{await browser.close();await rm(temp,{recursive:true,force:true});});
+  const disk=async()=>JSON.parse(await readFile(file,'utf8'));
+  async function shop(org,answer){
+    const p=await page(browser,service+'/setup');
+    await p.getByLabel('Administrator code').fill((await disk()).setupAdmins[org]);
+    await p.getByRole('button',{name:'Sign in to setup'}).click();
+    await p.getByRole('heading',{name:'Shop: '+org}).waitFor();
+    await p.getByLabel('Application name').fill(org+' Help');
+    await p.getByLabel('App ID').fill('help');
+    await p.getByLabel('Site origin').fill(host);
+    await p.getByLabel('Receiving group').selectOption((await disk()).accounts.find(a=>a.org===org).id);
+    await p.getByLabel('Support type').selectOption('member');
+    await p.getByRole('button',{name:'Create preview'}).click();
+    const card=p.locator('article').filter({has:p.getByRole('heading',{name:org+' Help',exact:true})});
+    await card.getByRole('button',{name:'Enable application',exact:true}).click();
+    await card.getByRole('button',{name:'Disable application',exact:true}).waitFor();
+    await card.getByRole('button',{name:'Manage signed-in self-help'}).click();
+    const enable=card.getByRole('button',{name:'Enable signed-in self-help'});
+    await enable.waitFor();
+    assert.equal(Boolean((await disk()).managedApps.find(a=>a.id===org+'_help').assistant),false);
+    const data={'Knowledge ID':'stock-guide','English question':'Where are my orders?',
+      'English answer':answer,'English source':org+' orders guide',
+      'Kiswahili question':'Maagizo yangu yako wapi?','Kiswahili answer':answer+' kwa Kiswahili.',
+      'Kiswahili source':org+' mwongozo'};
+    for(const [label,value] of Object.entries(data))await card.getByLabel(label,{exact:true}).fill(value);
+    await card.getByRole('button',{name:'Save knowledge draft'}).click();
+    await card.getByRole('button',{name:'Publish knowledge draft'}).and(card.locator(':enabled')).waitFor();
+    return {p,card,enable,publish:card.getByRole('button',{name:'Publish knowledge draft'})};
+  }
+  return {browser,shop,disk,gate};
+}
+test('V5 member self-help: opt-in, bilingual sourced replies, no waiting item, restore manual and isolate shops',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Open the Alder orders page.');
+  const b=await h.shop('willow','Open the Willow account page.');
+  await b.publish.click();
+  await b.enable.click();
+  await b.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);
+  await p.setViewportSize({width:390,height:840});
+  await identity(p,linden);
+  let f=await open(p);
+  await ask(p,f,'Where are my orders?');
+  await read(f,'I don’t have a reliable answer. You can keep asking questions.');
+  assert.equal(await f.locator('#reception').isVisible(),false);
+  await a.publish.click();
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await p.bringToFront();
+  await f.locator('#language').selectOption('sw');
+  await f.locator('#message').fill('Maagizo yangu yako wapi?');
+  await f.locator('#send').focus();await f.locator('#send').press('Enter');
+  await read(f,'Open the Alder orders page. kwa Kiswahili.');
+  await f.locator('[data-speaker=assistant]').last().getByText('MSAIDIZI OTOMATIKI',{exact:true}).waitFor();
+  assert((await f.locator('[data-speaker=assistant]').last().textContent()).includes('alder mwongozo (v1)'));
+  await p.reload();
+  f=await open(p);
+  await read(f,'Open the Alder orders page. kwa Kiswahili.');
+  assert.equal((await transcript(f)).filter(m=>m.includes('Alder orders')).length,1);
+  let state=await h.disk();
+  assert.equal(conversations(state).find(c=>c.app==='alder_help').queuedAt,undefined);
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).click();
+  await p.bringToFront();
+  await f.getByText('Open the Alder orders page. kwa Kiswahili.',{exact:true}).waitFor({state:'detached'});
+  await f.locator('#message').press('Escape');
+  await f.locator('#chat').waitFor({state:'hidden'});
+  await identity(p,river);f=await open(p);await noOtherLane(f);
+  await f.locator('#message').press('Escape');
+  await f.locator('#chat').waitFor({state:'hidden'});
+  await identity(p,rowan);f=await open(p);await noOtherLane(f);
+  await ask(p,f,'Where are my orders?');
+  await read(f,'Open the Willow account page.');
+  await b.card.getByRole('button',{name:'Disable signed-in self-help'}).click();
+  await b.enable.waitFor();
+  await p.bringToFront();await p.reload();f=await open(p);
+  await ask(p,f,'A new manual question.');
+  state=await h.disk();
+  assert(conversations(state).find(c=>c.app==='willow_help').queuedAt);
+  await f.locator('#message').press('Escape');
+  await f.locator('#chat').waitFor({state:'hidden'});
+  await identity(p,'Signed out');
+  await p.locator('#existing').waitFor();
+  await p.getByLabel('Sample preference').fill('fictional setting');
+  await p.getByRole('button',{name:'Save preferences'}).click();
+  await p.getByRole('heading',{name:'Sample preferences saved.'}).waitFor();
+  await p.getByRole('link',{name:'Dashboard'}).click();
+  await p.getByRole('link',{name:'Account page'}).click();
+  await p.getByRole('heading',{name:'Account help'}).waitFor();
+});
+test('V5 member self-help: a result held by inference cannot commit after host expiry',async t=>{
+  const h=await selfHelpFixture(t,{held:true});
+  const a=await h.shop('alder','Do not persist this late answer.');
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);
+  const f=await open(p);await ask(p,f,'Where are my orders?');
+  await wait(async()=>(await readFile(h.gate+'.ready','utf8').catch(()=>''))==='1','Inference did not wait');
+  const [response]=await Promise.all([
+    p.waitForResponse(r=>r.url().endsWith('/saas/expire')&&r.request().method()==='POST'),
+    p.getByRole('button',{name:'Simulate session expiry'}).click()
+  ]);
+  assert(response.ok());
+  // The fixture schedules expiry 700 ms after its acknowledgment. Release
+  // only after the signed-in frame has actually recognized that expiry.
+  await p.locator('mpango-chat-host .waiting').filter({hasText:'Sign in for account help.'}).waitFor();
+  await p.locator('mpango-chat-host iframe').waitFor({state:'detached'});
+  await writeFile(h.gate+'.release','1');
+  await wait(async()=>(await readFile(h.gate+'.ended','utf8').catch(()=>''))==='1','Held inference did not finish');
+  await p.locator('mpango-chat-host').waitFor({state:'hidden'});
+  await identity(p,linden);
+  const reopened=await open(p);
+  await read(reopened,'Where are my orders?');
+  assert.deepEqual(await transcript(reopened),['Where are my orders?']);
+  assert(!conversations(await h.disk()).some(c=>c.messages.some(m=>m.role==='assistant')));
 });
