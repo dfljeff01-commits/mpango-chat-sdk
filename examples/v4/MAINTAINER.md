@@ -181,3 +181,16 @@ confirmation is needed, check the saved configuration, reload the host and,
 for a member application, sign in on the host before testing again. If chat
 stops responding, check the local launcher first; the original form and help
 remain separate.
+
+## Batch 19: compare and restore sequence 18
+
+Start with [the one-page rehearsal](START-HERE.md). For Batch 19 verification,
+also build the exact sequence 18 source `529dc76e4fd2b13a46f050ee30fab53932afda15`
+using its own archived source and own packer, as above. Set
+`MPANGO_V18_PACKAGE` to that separate clean package, in addition to the four
+existing variables. It is not a substitute for any of the four.
+Create state in sequence 18 and stop its writer before taking a backup.
+Run the candidate from a working copy. Stop it and preserve the new state
+separately. Restore sequence 18 from the untouched backup in a new location;
+never start it on the candidate's live data. Verify the old and new data stay
+separate and compare the backup bytes. No production data or rollout is implied.

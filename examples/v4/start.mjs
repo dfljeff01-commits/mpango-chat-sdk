@@ -113,7 +113,7 @@ async function launch(args){
     const inbox=child('Chat',[],env,'Agent inbox: '+chatAddress+'/inbox',4184,stop.signal);
     children.push(inbox);await inbox.ready;
     if(stop.signal.aborted)return;
-    console.log('Rehearsal ready.');
+    console.log('Rehearsal ready. See examples/v4/START-HERE.md.');
     console.log('Website maintainer: '+hostAddress+' · editable copy: '+join(dir,'merchant.html'));
     console.log('Operator: '+chatAddress+'/onboard · Merchant: '+chatAddress+'/setup · Agent: '+chatAddress+'/inbox');
     console.log('Private rehearsal directory: '+dir);
