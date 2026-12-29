@@ -1,4 +1,10 @@
-# MPANGO CHAT · 第 19 版自助接入批次
+# MPANGO CHAT · 第 20 版维护者复验
+
+**第 19 版接力 10/10，Windows 原包 119/120，暂缓终验。** [审阅结论与第 20 版启动表](V4-KIT-REVIEW.md) · [当前签名指令](queue.json)
+
+MJ 一次修复 Windows 复制断言、完整验收手册和第 18 版错包误通过。Lee 独立验证，Codex-L 对同一候选复核后提交单独报告。原控制目录、固定工具和独占认领保留。若上一轮完成后已停，请恢复本项目原检查并确认有效序号。主 CTO 在最终候选做 Windows 全量。
+
+## 第 19 版历史 · 自助接入批次
 
 让新商家拿到演练包后，从启动到收到第一次人工回复，再到安全移除，都有一条可以独立完成的路径。基线为 [第 18 版已验候选](https://github.com/dfljeff01-commits/mpango-chat-sdk/commit/529dc76e4fd2b13a46f050ee30fab53932afda15)。
 
