@@ -116,7 +116,7 @@ test('member help C2: account and company changes, sign-out, expiry and a held o
   await noOtherLane(f);
   await ask(p,f,'Same member name, other company.');
   await identity(p,'Signed out');
-  await p.locator('mpango-chat-host').waitFor({state:'hidden'});
+  await p.locator('mpango-chat-host').waitFor({state:'detached'});
   await identity(p,linden);
   f=await open(p);
   await read(f,'Old request already saved before switching.');
