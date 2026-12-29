@@ -60,7 +60,7 @@ Save and Help remain usable.
 
 Start the local service on 4184 and,
 in another terminal, serve the private HTML file on 4198 with
-`node examples/handover/host.mjs ABSOLUTE_PATH_TO_MERCHANT_HTML`.
+`node examples/handover/host.mjs "ABSOLUTE_PATH_TO_MERCHANT_HTML"`.
 Keep track of that absolute path across terminals.
 
 POSIX:
@@ -104,10 +104,13 @@ Build each reference from its own source and its own packager:
 | Prior React | `ec4da82465122ccc74e3d090aa6e219db7b3babe` | `MPANGO_PRIOR_PACKAGE` |
 
 From a checkout that contains those commits, use
-`git archive --format=tar --output=ABSOLUTE_ARCHIVE_PATH EXACT_COMMIT`,
+`git archive --format=tar --output="ABSOLUTE_ARCHIVE_PATH" EXACT_COMMIT`,
 extract it to a newly created source directory with
-`tar -xf ABSOLUTE_ARCHIVE_PATH -C ABSOLUTE_SOURCE_DIRECTORY`, then run that
-directory's `node examples/handoff/pack.mjs NEW_ABSOLUTE_PACKAGE_PATH`.
+`tar -xf "ABSOLUTE_ARCHIVE_PATH" -C "ABSOLUTE_SOURCE_DIRECTORY"`, then run that
+directory's `node examples/handoff/pack.mjs "NEW_ABSOLUTE_PACKAGE_PATH"`.
+These commands are the same in POSIX and PowerShell. Replace only the
+placeholders, keeping the quotes around each path. Create the source
+directory beforehand; leave the package directory itself uncreated.
 Keep all six package directories (candidate and five references) separate.
 Store private state outside the packages. Install locked dependencies with
 `npm ci --prefix examples/react --ignore-scripts` in each package, not in
@@ -228,7 +231,7 @@ for a member application, sign in on the host before testing again. If chat
 stops responding, check the local launcher first; the original form and help
 remain separate.
 
-## Compare and restore sequence 18
+## Batch 19: compare and restore sequence 18
 
 Use the frozen sequence 18 reference above.
 Create state in sequence 18 and stop its writer before taking a backup.
