@@ -43,6 +43,10 @@ export function memberIntent(text){
     .replace(/[?.!]+$/u,'').trim().replace(/\s+/gu,' ');
   if (/^(help|erp help|orders|balances|msaada|maagizo|madeni|salio)$/u.test(q))
     return 'clarify';
+  // Date windows are help navigation, not order IDs or requested totals.
+  // Full-phrase allowlist; the service still requires one published match.
+  const range=/^(?:how (?:do|can) (?:i|we) (?:view|find|see) (?:the )?orders (?:from|for|in) the (?:last|past) ([1-9][0-9]{0,2}) days|(?:ninawezaje|nawezaje) (?:kuona|kuangalia) maagizo ya siku ([1-9][0-9]{0,2}) zilizopita)$/u.exec(q);
+  if(range&&Number(range[1]??range[2])<=365)return 'guide';
   const instruction=/^(?:how (?:do|can|should) (?:i|we) |where (?:do|can) (?:i|we) |ninawezaje |nitaangaliaje |nawezaje |nitaonaje )/u.test(q);
   if (instruction&&!/(?:\p{N}|@)/u.test(q))return 'guide';
   if (/\b(?:how much|what is (?:my|the|our) balance|how many|order status|where is (?:my|our|the) order|has (?:my|our|the) order|look up|check (?:my|our|the) balance|tell me (?:my|our|the) balance|approve|cancel|send|book|pay|create)\b/u.test(q)

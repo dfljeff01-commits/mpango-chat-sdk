@@ -367,15 +367,22 @@ const cbWords={
 };
 const cbTr=k=>cbWords[k]?.[lang==='sw'?1:0]??k;
 const filters=['shop','app','state','owner'];
-let cbRows=[],cbDetail,cbRead=false,cbWrite=false,cbReveal=false,cbRetry,cbSelected,cbContact;
+let cbRows=[],cbDetail,cbRead=false,cbWrite=false,cbReveal=false,cbRetry,cbSelected,cbContact,cbSelectionVersion=0;
 function localizeCallbacks(){
   for(const [id,key] of [['callbacks-toggle','list'],['cb-shop-label','shop'],['cb-app-label','app'],['cb-state-label','state'],['cb-owner-label','owner'],['cb-action-text','action'],['cb-save','save']])
     el(id).textContent=cbTr(key);
   if(!el('callbacks').hidden){renderCallbackList();renderCallbackDetail();}
 }
+function clearCallbackSelection(){
+  cbSelectionVersion++;
+  cbDetail=cbSelected=cbRetry=cbContact=undefined;
+  cbReveal=false;renderCallbackDetail();
+}
 function resetCallbacks(){
+  cbSelectionVersion++;
   cbRows=[];cbDetail=cbSelected=cbRetry=undefined;cbReveal=false;cbContact=undefined;
   el('callbacks').hidden=true;el('callbacks-toggle').setAttribute('aria-expanded','false');
+  for(const key of filters)el('cb-'+key).replaceChildren();
   el('cb-status').textContent='';el('cb-results').replaceChildren();renderCallbackDetail();
 }
 function option(value,label){
@@ -384,19 +391,21 @@ function option(value,label){
 function renderCallbackList(){
   for(const key of filters){
     const select=el('cb-'+key), old=select.value;
-    const values=[...new Set(cbRows.map(r=>(key==='state'?r.status:r[key])??'unassigned'))].sort();
+    const values=[...new Set([...cbRows.map(r=>(key==='state'?r.status:r[key])??'unassigned'),
+      ...(key==='owner'?['unassigned']:[]),...(old?[old]:[])])].sort();
     select.replaceChildren(option('',cbTr('all')),...values.map(x=>option(x,cbTr(x))));
     if(values.includes(old))select.value=old;
   }
   const values=Object.fromEntries(filters.map(k=>[k,el('cb-'+k).value]));
   const matches=cbRows.filter(r=>filters.every(k=>!values[k]||values[k]===((k==='state'?r.status:r[k])??'unassigned')));
+  if(cbSelected&&!matches.some(row=>row.receipt===cbSelected))clearCallbackSelection();
   el('cb-results').replaceChildren();
   for(const row of matches){
     const li=document.createElement('li'), button=document.createElement('button');button.type='button';
     button.dataset.receipt=row.receipt;button.textContent=row.receipt+' · '+row.app+' · '+cbTr(row.status);
     button.disabled=cbWrite;button.setAttribute('aria-pressed',String(cbSelected===row.receipt));
     button.addEventListener('click',()=>{
-      cbSelected=row.receipt;cbReveal=false;cbContact=undefined;cbDetail=cbRetry=undefined;
+      cbSelectionVersion++;cbSelected=row.receipt;cbReveal=false;cbContact=undefined;cbDetail=cbRetry=undefined;
       el('cb-status').textContent='';renderCallbackDetail();void refreshCallbacks();
     });
     li.append(button);el('cb-results').append(li);
@@ -448,8 +457,9 @@ async function refreshCallbacks(){
     if(cbDetail?.revision===latest.revision&&cbDetail?.owner===latest.owner)return;
     const prior=cbDetail;
     cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();
+    const selectionVersion=cbSelectionVersion;
     const d=await api('callbacks/'+selected);
-    if(who===token&&selected===cbSelected&&!el('callbacks').hidden){
+    if(who===token&&selected===cbSelected&&selectionVersion===cbSelectionVersion&&!el('callbacks').hidden){
       if(prior&&prior.revision!==d.revision)el('cb-status').textContent=cbTr('stale');
       cbDetail=d;renderCallbackDetail();
     }
@@ -481,9 +491,9 @@ el('cb-save').addEventListener('click',async()=>{
   cbWrite=true;renderCallbackDetail();
   try{
     await api('callbacks/'+d.receipt,cbRetry);
-    if(token===who){cbRetry=undefined;cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();el('cb-status').textContent=cbTr('saved');}
+    if(token===who&&cbSelected===d.receipt){cbRetry=undefined;cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();el('cb-status').textContent=cbTr('saved');}
   }catch(error){
-    if(token===who){
+    if(token===who&&cbSelected===d.receipt){
       if(error.status===409||error.status===403){cbRetry=cbDetail=undefined;cbReveal=false;cbContact=undefined;renderCallbackDetail();el('cb-status').textContent=cbTr('stale');}
       else el('cb-status').textContent=cbTr('failed');
     }

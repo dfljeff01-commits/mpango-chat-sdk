@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {copyFile,mkdtemp,readFile,realpath,rm} from 'node:fs/promises';
+import {chmod,copyFile,mkdtemp,readFile,realpath,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -27,7 +27,7 @@ test('V5 separate rollback: exact V4 package, stopped backup, isolated new state
   const baseline=pathToFileURL(old+'/'), oldState=join(dir,'v4-live.json'), backup=join(dir,'v4-backup.json');
   const v5=join(dir,'v5-working-copy.json'), archive=join(dir,'v5-archive.json'), restore=join(dir,'v4-restore-copy.json');
   const browser=await launch();
-  t.after(async()=>{await browser.close();await rm(dir,{recursive:true,force:true});});
+  t.after(async()=>{await browser.close();await chmod(backup,0o600).catch(()=>{});await rm(dir,{recursive:true,force:true});});
   const config={CHAT_APPS_FILE:resolve(old,'examples/session/apps.json'),SESSION_MANAGED_SHOP:'alder:alder_help:en'};
   const boot=(version,file)=>start(t,version,'server/inbox/serve.mjs',[],service+'/setup',{...config,CHAT_SETUP:'1',CHAT_STATE_FILE:file});
   const admin=async file=>{
@@ -49,7 +49,8 @@ test('V5 separate rollback: exact V4 package, stopped backup, isolated new state
   await button(host,'Sign in: Linden / Lee').click();
   let chat=await open(host);
   await ask(host,chat,'Original V4 manual help belongs in the backup.');
-  await stop(svc.p);await copyFile(oldState,backup);await copyFile(backup,v5);
+  await stop(svc.p);await copyFile(oldState,backup);await chmod(backup,0o400);
+  await copyFile(backup,v5);await chmod(v5,0o600);
   const original=await readFile(backup);const originalState=await db(backup);
   svc=await boot(root,v5);
   const a=await admin(v5);
@@ -74,15 +75,36 @@ test('V5 separate rollback: exact V4 package, stopped backup, isolated new state
   await inbox.locator('#cb-action').selectOption('result:contacted');await button(inbox,'Save callback action').click();
   await wait(async()=>Object.values((await db(v5)).conversations).some(c=>c.callbacks?.[0]?.status==='contacted'),'Outcome not saved');
   await stop(svc.p);
-  await copyFile(v5,archive);await copyFile(backup,restore);
+  await copyFile(v5,archive);await copyFile(backup,restore);await chmod(restore,0o600);
   assert.deepEqual(await readFile(restore),original);
   await boot(baseline,restore);
+  let release, arrived, used=false;
+  const held=new Promise(resolve=>{arrived=resolve;});
+  await host.route(/\/api\/conversation\/[a-f0-9-]{36}$/u,async route=>{
+    const negative=process.env.MPANGO_V5_HISTORY_NEGATIVE;
+    if(route.request().method()!=='GET'||used&&!negative)return route.continue();
+    const first=!used;used=true;
+    const originalResponse=await route.fetch();
+    if(first)await new Promise(resolve=>{release=resolve;arrived();});
+    if(negative==='missing'||negative==='wrong'){
+      const recorded=await originalResponse.json();
+      assert(recorded.messages.some(x=>x.text==='Original V4 manual help belongs in the backup.'));
+      const messages=negative==='missing'?[]:recorded.messages.map(message=>({...message,text:'Incorrect history control.'}));
+      await route.fulfill({response:originalResponse,json:{...recorded,messages}});
+    }else await route.fulfill({response:originalResponse});
+  });
   await host.reload();chat=await open(host);
+  await Promise.race([held,wait(()=>Boolean(release),'Restored history did not request its server snapshot')]);
+  assert.deepEqual(await transcript(chat),[],'Only the deliberately held pre-response frame is empty');
+  release();
+  await chat.getByText('Original V4 manual help belongs in the backup.',{exact:true}).waitFor({timeout:8000});
   assert.deepEqual(await transcript(chat),['Original V4 manual help belongs in the backup.']);
   assert.equal(await button(chat,'Request a callback').count(),0);
   assert.deepEqual((await db(restore)).conversations,originalState.conversations);
   const saved=Object.values((await db(archive)).conversations).find(c=>c.callbacks?.length).callbacks[0];
-  assert.equal(saved.receipt,receipt);assert.equal(saved.history.at(-1).value,'contacted');
+  assert.equal(saved.receipt,receipt);assert(Number.isFinite(Date.parse(saved.consentedAt)));
+  assert.equal(saved.owner,'alder-care');assert.deepEqual(saved.history.map(h=>[h.by,h.action,h.value]),
+    [['alder-care','claim',null],['alder-care','result','contacted']]);
   assert.deepEqual(await readFile(archive),await readFile(v5));
   assert.deepEqual(await readFile(backup),original);
 });

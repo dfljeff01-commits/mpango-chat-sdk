@@ -288,6 +288,7 @@ const insKeys={
   app:['Signed-in application','Programu ya walioingia'], all:['All signed-in apps','Programu zote za walioingia'],
   from:['Insights start (UTC)','Kuanzia tarehe (UTC)'], to:['Insights end (UTC)','Hadi tarehe (UTC)'],
   refresh:['Refresh insights','Sasisha takwimu'], load:['Loading insights…','Inapakia takwimu…'],
+  changed:['Filters changed. Choose Refresh insights to apply.','Vichujio vimebadilika. Chagua Sasisha takwimu.'], applied:['Applied range','Kipindi kilichotumika'],
   failed:['Could not load insights. Check dates and application.','Takwimu hazikupatikana. Kagua tarehe na programu.'],
   questions:['Self-help question cohort','Maswali ya kujihudumia'], eligible:['Eligible questions','Maswali yanayohesabiwa'],
   automatic:['Sourced automatic answers','Majibu ya kiotomatiki yenye chanzo'],
@@ -323,10 +324,15 @@ function insLabels(){
 }
 async function showInsights(){
   const run=++insightRun, owner=scope, out=by('ins-data'), status=by('ins-status');
+  const query=new URLSearchParams(new FormData(insForm));
+  const stillCurrent=()=>run===insightRun&&owns(owner)&&!by('insights').hidden&&
+    String(query)===String(new URLSearchParams(new FormData(insForm)));
+  const appLabel=insForm.elements.app.selectedOptions[0]?.textContent??insTr('all');
   out.replaceChildren();status.textContent=insTr('load');
   try{
-    const data=await api(owner,'insights?'+new URLSearchParams(new FormData(insForm)));
-    if(run!==insightRun||!owns(owner))return;
+    const data=await api(owner,'insights?'+query);
+    if(!stillCurrent())return;
+    out.append(el('p',insTr('applied')+': '+appLabel+' · '+query.get('from')+' – '+query.get('to')+' (UTC)'));
     const section=(title,values)=>{
       const list=el('dl');
       for(const [key,count] of Object.entries(values))list.append(el('dt',insTr(key)),el('dd',String(count)));
@@ -337,13 +343,17 @@ async function showInsights(){
       solution:ratio(data.questions.resolved,data.questions.automatic)});
     section('gaps',data.topics);section('areas',data.areas);section('callbacks',data.callbacks);
     out.append(el('p',insTr('notes')));status.textContent='';
-  }catch{if(run===insightRun&&owns(owner))status.textContent=insTr('failed');}
+  }catch{if(stillCurrent())status.textContent=insTr('failed');}
 }
 by('insights-open').onclick=()=>{
   const panel=by('insights');panel.hidden=!panel.hidden;
   by('insights-open').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)void showInsights();
 };
 by('ins-language').onchange=()=>{insLabels();void showInsights();};
+insForm.addEventListener('input',e=>{
+  if(!['app','from','to'].includes(e.target.name))return;
+  insightRun++;by('ins-data').replaceChildren();by('ins-status').textContent=insTr('changed');
+});
 insForm.onsubmit=e=>{e.preventDefault();void showInsights();};
 
 const usageFilter=by('usage-filter');
@@ -717,11 +727,12 @@ function appOverview(owner,row){
 }
 // An export is an immutable, dated snapshot, never a live proof of configuration.
 function integrationKey(row){
-  return row?JSON.stringify([row.id,row.origin,row.locale,row.supportMode??'anonymous',row.enabled,
+  return row?JSON.stringify([row.id,row.origin,row.locale,row.supportMode??'anonymous',row.assistant===true,row.enabled,
     row.routingRevision??0,row.availabilityHistory?.at(-1)?.at??'',row.html,row.react]):null;
 }
 function integrationText(row,kind,now){
   const member=row.supportMode==='member';
+  const selfHelp=member&&row.assistant===true;
   const status=row.enabled?'Enabled':'Preview / disabled';
   const snippet=kind==='HTML'?row.html:[
     'import { useMpangoChat } from "@mpango/chat-react";',
@@ -757,7 +768,10 @@ function integrationText(row,kind,now){
     snippet,
     '',
     '2. Verify. In Setup, find '+row.id+' and compare the exact origin (scheme, host and port; no page path). Review before enabling. Preview or disabled apps cannot accept a new chat.',
-    'On the host, open the widget and check that the widget request uses this app ID. After enabling, send one fictional message; confirm a human reply in the visitor window. Try the original form and help link at narrow and wide widths.',
+    'On the host, open the widget and check that the widget request uses this app ID.',
+    selfHelp?'Sign in, ask a question from the published knowledge and confirm a sourced automatic answer without a live seat. Try an unsupported question and check that it does not invent an answer.':
+      'After enabling, send one fictional message; confirm a human reply in the visitor window.',
+    'Try the original form and help link at narrow and wide widths.',
     '',
     '3. Remove. In Setup, check outstanding work and disable this application. '+(kind==='HTML'?'Remove the script from the host page.':'Unmount ShopHelp and remove its import.')+
       ' Reload and verify there are no new CHAT requests and the original form, navigation and help still work.',

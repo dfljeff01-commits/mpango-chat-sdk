@@ -597,6 +597,12 @@ test('V5 callback inbox: no live reply required, scoped contact, owner handoff a
   const receiptText=f.locator('#callback-status span');
   await receiptText.waitFor();
   const receipt=(await receiptText.textContent()).split(': ')[1];
+  await f.getByRole('button',{name:'Request a callback'}).click();
+  await f.getByLabel('Fictional phone number').fill('202-555-0149');
+  await f.getByLabel('Issue summary').fill('Separate unassigned request.');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  await f.getByRole('button',{name:'Confirm callback'}).click();
+  await f.locator('#callback-status span').nth(1).waitFor();
   const caseRow=(tab)=>tab.getByRole('button',{name:new RegExp('^'+receipt)});
   const select=async(tab)=>{await tab.getByRole('button',{name:'Callback work list'}).click();await caseRow(tab).click();};
   const apply=async(tab,value)=>{
@@ -615,6 +621,13 @@ test('V5 callback inbox: no live reply required, scoped contact, owner handoff a
   assert.equal(await desk.getByText('202-555-0145',{exact:true}).count(),0);
   await desk.getByRole('button',{name:'Show contact details'}).click();
   await desk.getByText('202-555-0145',{exact:true}).waitFor();
+  await desk.locator('#cb-owner').selectOption('unassigned');
+  await caseRow(desk).waitFor({state:'detached'});
+  assert.equal(await desk.locator('#cb-contact').textContent(),'');
+  assert.equal(await desk.getByRole('button',{name:'Save callback action'}).isVisible(),false);
+  await desk.locator('#cb-owner').selectOption('');
+  await caseRow(desk).click();
+  await desk.getByText('A fictional order guide follow-up.',{exact:true}).waitFor();
   await apply(desk,'result:not_reached');
   await caseRow(desk).getByText(/Not reached/).waitFor();
   await apply(desk,'transfer:'+backup.id);
@@ -793,4 +806,96 @@ test('V5 pilot: new private shop journeys reconcile and leave the host intact af
   await p.getByRole('heading',{name:'Sample preferences saved.'}).waitFor();
   assert.deepEqual(newRequests,[]);
   console.log('V5 pilot scripted wall ms (not first-user elapsed):',Math.round(performance.now()-startTime));
+});
+
+test('V5 repair: published period guidance, scoped insights and stale two-window exports',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Open the fictional order guide.');
+  const en='How do I view orders from the last 30 days?', sw='Ninawezaje kuona maagizo ya siku 30 zilizopita?';
+  await a.card.getByLabel('English question',{exact:true}).fill(en);
+  await a.card.getByLabel('English aliases (one per line)',{exact:true}).fill('How can I find orders for the past 30 days?');
+  await a.card.getByLabel('Kiswahili question',{exact:true}).fill(sw);
+  await a.card.getByLabel('Kiswahili aliases (one per line)',{exact:true}).fill('Nawezaje kuangalia maagizo ya siku 30 zilizopita?');
+  await a.card.getByRole('button',{name:'Save knowledge draft'}).click();
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);const f=await open(p);
+  await ask(p,f,en);await read(f,'Open the fictional order guide.');
+  await ask(p,f,'How can I find orders for the past 30 days?');
+  await f.locator('[data-speaker=assistant]').last().getByText(/alder orders guide/).waitFor();
+  await ask(p,f,'How much is order 30?');
+  await read(f,'I can explain how to use the system, but I cannot check actual balances or orders or take actions for you.');
+  await f.locator('#language').selectOption('sw');
+  await f.locator('#message').fill(sw);await f.locator('#send').click();
+  await read(f,'Open the fictional order guide. kwa Kiswahili.');
+  await f.locator('#message').fill('Nawezaje kuangalia maagizo ya siku 30 zilizopita?');await f.locator('#send').click();
+  await f.locator('[data-speaker=assistant]').last().getByText(/alder mwongozo/).waitFor();
+  await a.p.bringToFront();
+  const createEmpty=a.p.locator('#create');
+  await createEmpty.getByLabel('Application name').fill('Empty member insights');
+  await createEmpty.getByLabel('App ID').fill('empty');
+  await createEmpty.getByLabel('Site origin').fill(host);
+  await createEmpty.getByLabel('Receiving group').selectOption((await h.disk()).accounts.find(x=>x.org==='alder').id);
+  await createEmpty.getByLabel('Support type').selectOption('member');
+  await createEmpty.getByRole('button',{name:'Create preview'}).click();
+  await a.p.getByRole('heading',{name:'Empty member insights'}).waitFor();
+
+  const report=a.p.locator('#ins-data');
+  let release, arrived, completed;
+  const held=new Promise(resolve=>{arrived=resolve;});
+  const finished=new Promise(resolve=>{completed=resolve;});
+  let used=false;
+  await a.p.route('**/api/setup/insights?*',async route=>{
+    if(used)return route.continue();
+    used=true;const old=await route.fetch();
+    await new Promise(resolve=>{release=resolve;arrived();});
+    await route.fulfill({response:old});completed();
+  });
+  await a.p.getByRole('button',{name:'Self-help insights'}).click();
+  await held;
+  await a.p.locator('#insights-filter [name=app]').selectOption('alder_empty');
+  release();await finished;
+  await a.p.getByText('Filters changed. Choose Refresh insights to apply.',{exact:true}).waitFor();
+  assert.equal(await report.locator('h3').count(),0);
+  await a.p.getByRole('button',{name:'Refresh insights'}).click();
+  await report.getByText('No denominator',{exact:true}).first().waitFor();
+  await report.getByText(/Applied range:.*alder_empty/).waitFor();
+  await a.p.locator('#insights-filter [name=app]').selectOption('alder_help');
+  await a.p.getByRole('button',{name:'Refresh insights'}).click();
+  await report.getByText(/Applied range:.*alder_help/).waitFor();
+  const count=label=>report.locator('dt').getByText(label,{exact:true}).locator('xpath=following-sibling::dd[1]');
+  assert.equal(await count('Sourced automatic answers').textContent(),'4');
+
+  const admin=await page(h.browser,service+'/setup');
+  await admin.getByLabel('Administrator code').fill((await h.disk()).setupAdmins.alder);
+  await admin.getByRole('button',{name:'Sign in to setup'}).click();
+  await admin.getByRole('heading',{name:'Shop: alder'}).waitFor();
+  const myCard=admin.locator('article').filter({has:admin.getByRole('heading',{name:'alder Help',exact:true})});
+  const toggle=async(enabled)=>{
+    const target=myCard.getByRole('button',{name:enabled?'Enable signed-in self-help':'Disable signed-in self-help',exact:true});
+    if(!(await target.isVisible()))await myCard.getByRole('button',{name:'Manage signed-in self-help'}).click();
+    await target.click();
+    await myCard.getByRole('button',{name:enabled?'Disable signed-in self-help':'Enable signed-in self-help'}).waitFor();
+  };
+  for(const [kind,action] of [['HTML','Download instructions'],['React','Copy instructions']]){
+    const gen=a.card.getByRole('button',{name:'Generate '+kind+' instructions'});
+    await gen.click();
+    await a.p.getByText(/Settings are checked again before copying or downloading/).waitFor();
+    assert.match(await a.p.locator('#integration-text').inputValue(),/confirm a sourced automatic answer/);
+    await toggle(false);
+    await a.p.getByRole('button',{name:action}).click();
+    await a.p.getByText(/Generate a new card for the current application/).waitFor();
+    assert.equal(await a.p.locator('#integration-text').inputValue(),'');
+    await gen.click();
+    await a.p.getByText(/Settings are checked again before copying or downloading/).waitFor();
+    assert.match(await a.p.locator('#integration-text').inputValue(),/confirm a human reply/);
+    await toggle(true);
+    const reverse=action==='Download instructions'?'Copy instructions':'Download instructions';
+    await a.p.getByRole('button',{name:reverse}).click();
+    await a.p.getByText(/Generate a new card for the current application/).waitFor();
+    await gen.click();
+    await a.p.getByText(/Settings are checked again before copying or downloading/).waitFor();
+    assert.match(await a.p.locator('#integration-text').inputValue(),/confirm a sourced automatic answer/);
+    await a.p.getByRole('button',{name:'Close instructions'}).click();
+  }
 });
