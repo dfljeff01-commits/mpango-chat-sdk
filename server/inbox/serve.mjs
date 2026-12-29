@@ -291,7 +291,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
         unread:(!apps.get(c.app)?.managed||needsHuman(c))?c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length:0
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive|feedback))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive|feedback|callback))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   const chat=lookup(state.conversations,id);
@@ -314,6 +314,42 @@ async function dispatch(req,res,path,data,assistantOptions) {
     }
   }
   if (!chat || (account && !authorized(account,chat))) return apiError(res,403,'Not a conversation member');
+  if(action==='callback'){
+    if(account||!chat.member)return apiError(res,403,'Member action required');
+    const row=apps.get(chat.app);
+    if(!row?.managed||!row.assistant||!appActive(chat))return apiError(res,404,'Callback unavailable');
+    if(method==='GET'){
+      return json(res,200,{receipts:(lookup(state.conversations,id)?.callbacks??[]).map(({receipt,method})=>({receipt,method}))});
+    }
+    if(method!=='POST')return apiError(res,405,'Method not allowed');
+    const requestId=data?.requestId, mode=data?.method;
+    const summary=typeof data?.summary==='string'?data.summary.trim():'';
+    const contact=typeof data?.contact==='string'?data.contact.trim():'';
+    const validContact=mode==='phone'?
+      /^\+?[0-9 ()-]{6,24}$/u.test(contact)&&contact.replace(/[^0-9]/gu,'').length>=7&&contact.replace(/[^0-9]/gu,'').length<=15:
+      mode==='in_person'&&contact.length>=2&&contact.length<=100&&!/[\u0000-\u001f]/u.test(contact);
+    if(data?.consent!==true||typeof requestId!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(requestId)||
+      !summary||summary.length>240||!validContact)return apiError(res,400,'Review and confirm callback details');
+    // No write before consent and a fresh host identity. Never pass these
+    // contact fields to a selector or include them in an inbox snapshot.
+    const identity=await memberIdentity(req,row);
+    if(identity.status||identity.member!==chat.member||apps.get(chat.app)!==row)return memberError(res,identity.status??401);
+    const current=lookup(state.conversations,id);
+    if(!current||current.member!==identity.member||current.org!==row.org||!appActive(current)||!apps.get(chat.app)?.assistant)
+      return apiError(res,409,'Callback unavailable');
+    const entries=current.callbacks??[];
+    const prior=entries.find(r=>r.requestId===requestId);
+    if(prior){
+      if(prior.method!==mode||prior.summary!==summary||prior.contact!==contact)return apiError(res,409,'Retry details changed');
+      return json(res,200,{receipt:prior.receipt,method:prior.method});
+    }
+    if(entries.length>=50)return apiError(res,409,'Callback limit reached for this conversation');
+    const receipt='CB-'+randomUUID();
+    try {
+      mutate(next=>{(next.conversations[id].callbacks??=[]).push({receipt,requestId,method:mode,summary,contact,consentedAt:new Date().toISOString()});});
+    } catch {return apiError(res,500,'Callback not saved');}
+    return json(res,201,{receipt,method:mode});
+  }
   const retired=formerSite(chat);
   const internalOnly=Boolean(account&&retired&&apps.get(chat.app)?.enabled);
   if(method==='POST'&&action!=='seen'&&!appActive(chat)&&!(internalOnly&&internalActions.has(action)))
@@ -334,6 +370,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
   if (account && chat.assignedTo!==account.id) return apiError(res,403,'Accept the conversation first');
   if (method==='GET' && !action) return json(res,200,{messages:(account?chat.messages:visitorHistory(chat)).map(m=>presentMessage(m,account,apps.get(chat.app)?.managed)),closed:Boolean(chat.closed),transfers:chat.transfers??0,
     humanRequested:Boolean(chat.humanRequested),reception:reception(chat),appDisabled:!appActive(chat)&&!internalOnly,
+    ...(!account&&chat.member&&apps.get(chat.app)?.managed&&apps.get(chat.app)?.assistant&&appActive(chat)?{callbackEnabled:true}:{}),
     ...(account&&retired?{formerSite:true}:{}),
     ...(account?{...(chat.trial?{trial:{topic:chat.trial.topic,source:chat.trial.source,followedUp:Boolean(chat.trial.followedUp),
       pending:trialPending(chat),archived:chat.trial.archived??null,owner:chat.assignedTo,

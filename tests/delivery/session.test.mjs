@@ -324,9 +324,10 @@ async function selfHelpFixture(t,{held=false}={}){
     "try{await access(gate+'.release');break;}catch{await wait(30,null,{signal});}",
     "}return candidates[0]?.id;}finally{await writeFile(gate+'.ended','1');}}});"
   ].join('\n'));
-  await start(t,root,held?runner:'server/inbox/serve.mjs',[],service+'/setup',{
+  const startSupport=()=>start(t,root,held?runner:'server/inbox/serve.mjs',[],service+'/setup',{
     CHAT_APPS_FILE:config,CHAT_STATE_FILE:file,CHAT_SETUP:'1'
   });
+  let support=await startSupport();
   await start(t,root,'examples/session/serve.mjs',[],saas,{
     CHAT_APPS_FILE:config,SESSION_MANAGED_SHOP:'alder:alder_help:en',SESSION_SECOND_SHOP:'willow:willow_help:en'
   });
@@ -360,7 +361,7 @@ async function selfHelpFixture(t,{held=false}={}){
     await card.getByRole('button',{name:'Publish knowledge draft'}).and(card.locator(':enabled')).waitFor();
     return {p,card,enable,publish:card.getByRole('button',{name:'Publish knowledge draft'})};
   }
-  return {browser,shop,disk,gate};
+  return {browser,shop,disk,gate,restart:async()=>{await stop(support.p);support=await startSupport();}};
 }
 test('V5 member self-help: opt-in, bilingual sourced replies, no waiting item, restore manual and isolate shops',async t=>{
   const h=await selfHelpFixture(t);
@@ -489,4 +490,82 @@ test('V5 operation guidance: English and Kiswahili aliases, explicit per-answer 
   const resumed=f.locator('[data-speaker=assistant] .answer-feedback button[aria-pressed="true"]');
   await resumed.nth(1).waitFor();
   assert.deepEqual(await resumed.evaluateAll(nodes=>nodes.map(n=>n.dataset.feedback)),['resolved','needs_help']);
+});
+
+test('V5 callback: cancel, sole confirmed receipt after a lost response, and independent in-person request',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Fictional local help.');
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await p.setViewportSize({width:390,height:800});
+  await identity(p,linden);let f=await open(p);
+  const openCallback=()=>f.getByRole('button',{name:'Request a callback',exact:true}).click();
+  await openCallback();
+  await f.getByLabel('Issue summary').fill('Do not keep this cancelled draft.');
+  await f.getByRole('button',{name:'Cancel',exact:true}).click();
+  const current=async()=>conversations(await h.disk()).find(c=>c.app==='alder_help');
+  assert.equal((await current()).callbacks,undefined);
+  await openCallback();
+  assert.equal(await f.getByLabel('Issue summary').inputValue(),'');
+  await f.getByLabel('Issue summary').fill('Fictional follow-up question.');
+  await f.getByLabel('Fictional phone number').fill('202-555-0142');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  let interrupted=false, savedStatus;
+  await p.route('**/api/conversation/*/callback',async route=>{
+    if(route.request().method()!=='POST'||interrupted)return route.continue();
+    interrupted=true;
+    const result=await route.fetch();savedStatus=result.status();
+    await route.abort();
+  });
+  const button=f.getByRole('button',{name:'Confirm callback'});
+  assert.equal(await f.locator('#callback-form').evaluate(form=>form.checkValidity()),true);
+  await button.focus();await button.press('Enter');
+  await f.getByText('Request not confirmed. Retry the same request or reopen to check receipts.',{exact:true}).waitFor().catch(async error=>{
+    throw new Error('status='+await f.locator('#callback-status').textContent()+'; intercepted='+interrupted+'; saved='+savedStatus,{cause:error});
+  });
+  assert.equal(savedStatus,201);
+  const first=(await current()).callbacks[0].receipt;
+  await f.getByRole('button',{name:'Retry same request'}).click();
+  await f.getByText('Callback receipt: '+first,{exact:true}).waitFor();
+  assert.equal((await current()).callbacks.length,1);
+  await openCallback();
+  await f.getByLabel('Follow-up method').selectOption('in_person');
+  await f.getByLabel('Fictional meeting place').fill('Demo reception desk');
+  await f.getByLabel('Issue summary').fill('Separate fictional follow-up.');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  await f.getByRole('button',{name:'Confirm callback'}).click();
+  await wait(async()=> (await current()).callbacks.length===2,'Second receipt not persisted');
+  const chat=await current();
+  assert.deepEqual(chat.callbacks.map(c=>c.method),['phone','in_person']);
+  assert.equal(chat.queuedAt,undefined);assert.equal(chat.trial,undefined);
+  await ask(p,f,'A new question can still be asked.');
+  await read(f,'I don’t have a reliable answer. You can keep asking questions.');
+  await h.restart();
+  await p.reload();f=await open(p);await openCallback();
+  await f.getByText('Callback receipt: '+first,{exact:true}).waitFor();
+  assert.equal((await current()).callbacks.length,2);
+});
+
+test('V5 callback: consent and a member switch leave no request or draft in the next identity',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Fictional local help.');
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await p.setViewportSize({width:320,height:640});
+  await identity(p,linden);let f=await open(p);
+  await f.locator('#language').selectOption('sw');
+  await f.getByRole('button',{name:'Omba ufuatiliaji'}).click();
+  await f.getByLabel('Muhtasari wa tatizo').fill('Muhtasari wa kubuni.');
+  await f.getByLabel('Nambari ya simu ya kubuni').fill('202-555-0143');
+  await f.getByRole('button',{name:'Thibitisha ufuatiliaji'}).click();
+  assert.equal(await f.locator('#callback-consent').evaluate(el=>el.validity.valueMissing),true);
+  assert.equal(conversations(await h.disk()).some(c=>c.callbacks?.length),false);
+  await f.locator('#callback-summary').press('Escape');
+  await f.locator('#chat').waitFor({state:'hidden'});
+  await identity(p,river);f=await open(p);
+  await f.getByRole('button',{name:'Request a callback',exact:true}).click();
+  assert.equal(await f.getByLabel('Issue summary').inputValue(),'');
+  assert.equal(await f.getByLabel('Fictional phone number').inputValue(),'');
+  assert.equal(await f.getByLabel('I agree to save these details for follow-up.').isChecked(),false);
+  assert.equal(conversations(await h.disk()).some(c=>c.callbacks?.length),false);
 });

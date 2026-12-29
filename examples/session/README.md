@@ -87,3 +87,21 @@ business data. The test adapter can hold, reject, or return the slot. The
 service checks current authorization and publication before showing a sourced
 reply. No external provider, real model, ERP read, action execution, message
 delivery, or billing is connected or verified.
+
+## V5: request a callback without contacting anyone
+
+With self-help enabled in the signed-in sample app, open **Request a callback**.
+Enter a short fictional issue summary. Choose **Phone** and a fictional phone
+number, or **In person** and a fictional meeting place. No information is
+prefilled. Consent and confirmation are both required. Use **Cancel** to erase
+an unsubmitted draft; switching away from the signed-in identity clears the
+draft, too. The operation does not copy the transcript, queue a live agent,
+open a trial inquiry, send anything, or make a call.
+
+Only a saved request has a **Callback receipt**. If the response is lost,
+retry the same request to recover the same receipt. Opening the form again in
+the same conversation reads back accepted receipts, even after a reload.
+Do not use real contact details. The local state file holds only the confirmed
+summary and necessary contact detail, accessible to the service. Contact
+details are not in chat transcripts, inbox projections, receipts, or model input.
+This step does not yet give agents a follow-up work queue.

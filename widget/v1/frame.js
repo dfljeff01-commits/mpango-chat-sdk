@@ -90,6 +90,87 @@
   const lifetime=new AbortController();
   let ticket, freshMember=false;
   const trialEnabled=registration?.trial===true;
+  let callbackEnabled=false, callbackOpen=false, callbackBusy=false, callbackDraft, callbackStatus='', callbackReceipts=[];
+  const callbackWords={
+    open:['Request a callback','Omba ufuatiliaji'], purpose:['Your summary and contact detail will be saved for local support. Use fictional details only. Nothing is sent or dialed here.','Muhtasari na maelezo ya mawasiliano yatahifadhiwa kwa usaidizi wa ndani. Tumia maelezo ya kubuni pekee. Hakuna ujumbe au simu itakayotumwa hapa.'],
+    summary:['Issue summary','Muhtasari wa tatizo'], method:['Follow-up method','Njia ya ufuatiliaji'], phone:['Phone','Simu'], in_person:['In person','Ana kwa ana'],
+    number:['Fictional phone number','Nambari ya simu ya kubuni'], place:['Fictional meeting place','Mahali pa kukutana pa kubuni'],
+    consent:['I agree to save these details for follow-up.','Ninakubali kuhifadhi maelezo haya kwa ufuatiliaji.'],
+    confirm:['Confirm callback','Thibitisha ufuatiliaji'], cancel:['Cancel','Ghairi'],
+    retry:['Retry same request','Jaribu tena ombi lilelile'], saving:['Saving request…','Inahifadhi ombi…'],
+    saved:['Callback receipt','Nambari ya ufuatiliaji'], failed:['Request not confirmed. Retry the same request or reopen to check receipts.','Ombi halijathibitishwa. Jaribu tena ombi lilelile au fungua upya kuangalia nambari za ufuatiliaji.'],
+    invalid:['Check the summary and contact detail. Nothing was saved.','Kagua muhtasari na maelezo ya mawasiliano. Hakuna kilichohifadhiwa.']
+  };
+  const cbWord=k=>callbackWords[k][lang==='sw'?1:0];
+  function presentCallback(){
+    const show=member&&callbackEnabled&&!paused;
+    get('callback-open').hidden=!show||callbackOpen;
+    get('callback-form').hidden=!show||!callbackOpen;
+    for(const [id,key] of [['open','open'],['purpose','purpose'],['summary-label','summary'],['method-label','method'],['consent-label','consent'],['cancel','cancel']])
+      get('callback-'+id).textContent=cbWord(key);
+    const select=get('callback-method');
+    for(const o of select.options)o.textContent=cbWord(o.value);
+    get('callback-contact-label').textContent=cbWord(select.value==='phone'?'number':'place');
+    get('callback-contact').inputMode=select.value==='phone'?'tel':'text';
+    for(const id of ['summary','method','contact','consent'])get('callback-'+id).disabled=Boolean(callbackDraft);
+    get('callback-confirm').disabled=callbackBusy;
+    get('callback-cancel').disabled=callbackBusy;
+    get('callback-confirm').textContent=cbWord(callbackDraft?'retry':'confirm');
+    const status=get('callback-status');
+    status.hidden=!show||(!callbackStatus&&!callbackReceipts.length);
+    status.textContent=callbackStatus?cbWord(callbackStatus):'';
+    for(const item of callbackReceipts){
+      const line=document.createElement('span');line.textContent=cbWord('saved')+': '+item.receipt;
+      status.append(line);
+    }
+  }
+  function clearCallback(){
+    get('callback-form').reset();callbackOpen=false;callbackDraft=undefined;callbackStatus='';
+  }
+  if(member){
+    get('callback-open').addEventListener('click',async()=>{
+      const current=session;
+      if(!current)return;
+      callbackOpen=true;presentCallback();get('callback-summary').focus();
+      try{
+        const r=await api(thread('callback'));
+        if(current===session&&callbackEnabled){
+          for(const receipt of r.receipts)if(!callbackReceipts.some(x=>x.receipt===receipt.receipt))callbackReceipts.push(receipt);
+          presentCallback();
+        }
+      }catch{}
+    });
+    get('callback-method').addEventListener('change',presentCallback);
+    get('callback-cancel').addEventListener('click',()=>{
+      if(!callbackBusy){clearCallback();presentCallback();get('callback-open').focus();}
+    });
+    get('callback-form').addEventListener('submit',e=>e.preventDefault());
+    get('callback-confirm').addEventListener('click',async()=>{
+      const current=session;
+      if(!current||callbackBusy||!callbackEnabled||paused)return;
+      if(!callbackDraft){
+        if(!get('callback-form').reportValidity()||!get('callback-consent').checked)return;
+        callbackDraft={requestId:crypto.randomUUID(),method:get('callback-method').value,
+          summary:get('callback-summary').value,contact:get('callback-contact').value,consent:true};
+      }
+      callbackBusy=true;callbackStatus='saving';presentCallback();
+      try{
+        const r=await api(thread('callback'),callbackDraft);
+        if(current!==session)return;
+        if(!callbackReceipts.some(x=>x.receipt===r.receipt))callbackReceipts.push(r);
+        clearCallback();
+      }catch(err){
+        if(current!==session)return;
+        callbackStatus=err.status===400?'invalid':'failed';
+        if(err.status===400)callbackDraft=undefined;
+      }finally{
+        if(current===session){
+          callbackBusy=false;presentCallback();
+          if(!callbackOpen)get('callback-open').focus();
+        }
+      }
+    });
+  }
   function presentTrial(){
     if(!trialEnabled)return;
     get("trial-open").textContent=translate("Ask about a trial");
@@ -157,7 +238,7 @@
       const feedback=label.parentElement.querySelector(".answer-feedback");
       if(feedback)updateFeedback(feedback);
     }
-    presentTrial();
+    presentTrial();presentCallback();
     say(paused?pausedKey:statusKey);
   }
   let pending;
@@ -195,6 +276,7 @@
   function forget() {
     session=undefined;
     retry=undefined;
+    callbackEnabled=false;callbackBusy=false;callbackReceipts=[];clearCallback();
     closed=false;transfers=0;reception="";
     trialData=undefined;trialReceived=false;trialOpen=false;trialReview=false;
     input.value="";
@@ -376,6 +458,11 @@
       const {messages}=snapshot;
       if (prior!==session || lifetime.signal.aborted || dialog.hidden || document.hidden) return;
       availability(snapshot.appDisabled!==true);
+      if(callbackEnabled!==(snapshot.callbackEnabled===true)){
+        callbackEnabled=snapshot.callbackEnabled===true;
+        if(!callbackEnabled){clearCallback();callbackReceipts=[];}
+        presentCallback();
+      }
       if (closed!==snapshot.closed || transfers!==snapshot.transfers || reception!==snapshot.reception){
         closed=snapshot.closed;transfers=snapshot.transfers;
         // Do not replace an acknowledged human state with an older in-flight poll.

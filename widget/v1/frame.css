@@ -78,3 +78,9 @@ footer span { padding:0 4px; }
   text-decoration: underline;
 }
 .answer-feedback small { flex-basis: 100%; }
+
+#callback-form:not([hidden]) { display: grid; gap: .3rem; overflow: auto; }
+#callback-form label:not(:last-of-type) { display: grid; gap: .15rem; }
+#callback-form input, #callback-form textarea, #callback-form select { min-width: 0; max-width: 100%; }
+#callback-status { overflow-wrap: anywhere; max-height: 5rem; overflow: auto; }
+#callback-status span { display: block; }

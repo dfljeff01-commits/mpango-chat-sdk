@@ -45,6 +45,17 @@
   </section>
   <p id="trial-channel" hidden></p>
   <p id="trial-status" role="status" hidden></p>
+  <button id="callback-open" hidden type="button"></button>
+  <form id="callback-form" hidden>
+    <p id="callback-purpose"></p>
+    <label><span id="callback-summary-label"></span> <textarea id="callback-summary" maxlength="240" required></textarea></label>
+    <label><span id="callback-method-label"></span> <select id="callback-method"><option value="phone"></option><option value="in_person"></option></select></label>
+    <label><span id="callback-contact-label"></span> <input id="callback-contact" maxlength="100" autocomplete="off" required></label>
+    <label><input id="callback-consent" type="checkbox" required> <span id="callback-consent-label"></span></label>
+    <button id="callback-confirm" type="button"></button>
+    <button id="callback-cancel" type="button"></button>
+  </form>
+  <p id="callback-status" role="status" hidden></p>
   <div id="compose" role="group" aria-label="Compose message">
     <label for="message" class="sr-only">Message</label>
     <textarea id="message" rows="1" maxlength="500" placeholder="Write a message…"></textarea>
