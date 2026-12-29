@@ -50,3 +50,54 @@ export function usageReport(state,org,query){
   events.sort((a,b)=>a.at.localeCompare(b.at)||a.conversation.localeCompare(b.conversation)||a.type.localeCompare(b.type));
   return {counts,current,events,tasks,undated,archivedInRange,closedPending};
 }
+
+// Question cohorts and callback events intentionally have separate clocks.
+export function insightsReport(state,org,query){
+  const from=day(query.get('from')), to=day(query.get('to')), app=query.get('app')||'';
+  if(!Number.isFinite(from)||!Number.isFinite(to)||to<from)
+    return {error:'Choose a valid start and end date (UTC).'};
+  const end=to+86400000;
+  const permitted=new Set(state.managedApps.filter(a=>a.org===org&&a.supportMode==='member').map(a=>a.id));
+  if(app&&!permitted.has(app))return {missing:true};
+  const period=(at)=>{const n=Date.parse(at);return n>=from&&n<end;};
+  const before=at=>Date.parse(at)<end;
+  const questions={eligible:0,automatic:0,resolved:0,unresolved:0,noFeedback:0,insufficient:0};
+  const topics={no_match:0,clarification:0,business_data:0,unavailable:0};
+  const areas={balances:0,orders:0,other:0};
+  const callbacks={consented:0,actualContact:0,manualResolved:0,pendingNow:0};
+  for(const c of Object.values(state.conversations)){
+    if(c.org!==org||!permitted.has(c.app)||(app&&c.app!==app)||!c.member)continue;
+    const replies=new Map();
+    for(const m of c.messages)
+      if(m.role==='assistant'&&m.replyTo&&before(m.insightAt)&&!replies.has(m.replyTo))replies.set(m.replyTo,m);
+    for(const id of new Set(c.messages.filter(m=>m.role==='visitor'&&period(m.selfHelpAt)).map(m=>m.id))){
+      questions.eligible++;
+      const reply=replies.get(id);
+      if(reply?.kind==='answer'){
+        questions.automatic++;
+        const feedback=reply.feedbackEvents?.findLast(x=>before(x.at))?.value;
+        if(feedback==='resolved')questions.resolved++;
+        else if(feedback==='needs_help')questions.unresolved++;
+        else questions.noFeedback++;
+      }else if(reply?.gapTopic&&Object.hasOwn(topics,reply.gapTopic)){
+        topics[reply.gapTopic]++;
+        if(reply.gapTopic==='no_match'||reply.gapTopic==='clarification'){
+          questions.insufficient++;
+          const key=Object.hasOwn(areas,reply.knowledgeArea)?reply.knowledgeArea:'other';
+          areas[key]++;
+        }
+      }
+    }
+    const receipts=new Set();
+    for(const request of c.callbacks??[]){
+      if(receipts.has(request.receipt))continue;
+      receipts.add(request.receipt);
+      if(period(request.consentedAt))callbacks.consented++;
+      const has=value=>request.history?.some(h=>h.action==='result'&&h.value===value&&period(h.at));
+      if(has('contacted'))callbacks.actualContact++;
+      if(has('resolved'))callbacks.manualResolved++;
+      if(!request.status||['pending','not_reached','contacted'].includes(request.status))callbacks.pendingNow++;
+    }
+  }
+  return {questions,topics,areas,callbacks};
+}

@@ -91,7 +91,7 @@ function reception(chat){
 }
 const reason=chat=>chat.takeoverReason??(chat.humanRequested?'visitor_request':chat.assignedTo?'agent_takeover':null);
 const authorized=(account,chat)=>account && account.org===chat.org && account.apps.includes(chat.app);
-const presentMessage=({agentId,memberReplyGate,...message},account,managed=false)=>{
+const presentMessage=({agentId,memberReplyGate,selfHelpAt,insightAt,gapTopic,knowledgeArea,feedbackEvents,...message},account,managed=false)=>{
   if(!account||message.role!=='agent')return message;
   return {...message,...(managed&&agentId&&state.accounts.some(a=>a.id===agentId&&a.org===account.org)?{originalSeat:agentId}:{}),author:agentId===account.id?'self':
     state.accounts.some(a=>a.id===agentId)?'other':'unknown'};
@@ -436,7 +436,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
     const target=visitorHistory(chat).find(m=>m.id===data.messageId&&m.role==='assistant'&&m.kind==='answer');
     if(!target)return apiError(res,404,'Current answer not found');
     if(target.feedback!==data.value)mutate(next=>{
-      next.conversations[id].messages.find(m=>m.id===target.id).feedback=data.value;
+      const item=next.conversations[id].messages.find(m=>m.id===target.id);
+      item.feedback=data.value;
+      (item.feedbackEvents??=[]).push({at:new Date().toISOString(),value:data.value});
     });
     return json(res,200,{value:data.value});
   }
@@ -576,7 +578,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
       // Save the question before yielding to evidence selection. Agent actions
       // do not take the visitor write lock, and can already see the question.
       const message={id:randomUUID(),requestId:data.requestId,role,text:data.text,displayed:false,
-        ...(account?{agentId:account.id}:{})};
+        ...(account?{agentId:account.id}:active.member&&reception(active)==='assistant'?{selfHelpAt:new Date().toISOString()}:{} )};
       const manual=!account&&!active.assignedTo&&reception(active)==='manual';
       mutate(next=>{
         const current=next.conversations[id];
@@ -622,8 +624,15 @@ async function dispatch(req,res,path,data,assistantOptions) {
               selected={kind:'fallback'};
             }
           }
+          const gapTopic=selected.kind==='answer'?undefined:
+            intent==='data'?'business_data':intent==='clarify'||matches.length>1?'clarification':
+            matches.length===1?'unavailable':'no_match';
+          const q=message.text.normalize('NFKC').toLowerCase();
+          const knowledgeArea=gapTopic==='no_match'||gapTopic==='clarification'?
+            /\b(?:balance|balances|debt|salio|madeni)\b/u.test(q)?'balances':
+            /\b(?:orders?|agizo|maagizo)\b/u.test(q)?'orders':'other':undefined;
           const answer={id:randomUUID(),role:'assistant',displayed:false,language,...selected,
-            ...(active.member?{memberReplyGate:gate}:{}),
+            ...(active.member?{memberReplyGate:gate,insightAt:new Date().toISOString(),gapTopic,knowledgeArea}:{}),
             text:selected.text??(active.member?memberFallback:fallbackText)[language],replyTo:message.id};
           try {mutate(next=>{next.conversations[id].messages.push(answer);});}
           catch {console.error('Automatic reply was not saved. The visitor question is already recorded.');}

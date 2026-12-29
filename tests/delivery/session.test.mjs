@@ -679,3 +679,36 @@ test('V5 callback inbox: stale competing claim is rejected without overwriting',
   const [saved]=conversations(await h.disk()).find(c=>c.app==='alder_help').callbacks;
   assert.equal(saved.owner,one.id);assert.equal(saved.revision,1);assert.equal(saved.history.length,1);
 });
+
+test('V5 self-help insights: scoped dashboard uses explicit feedback and bilingual aggregate labels',async t=>{
+  const h=await selfHelpFixture(t);
+  const a=await h.shop('alder','Fictional guidance for this shop.');
+  await a.publish.click();
+  await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();
+  await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);let f=await open(p);
+  await ask(p,f,'Where are my orders?');await read(f,'Fictional guidance for this shop.');
+  await f.getByRole('button',{name:'Resolved',exact:true}).click();
+  await f.getByText('Feedback saved.',{exact:true}).waitFor();
+  await ask(p,f,'Which region covers orders for Demo Place?');
+  await read(f,'I don’t have a reliable answer. You can keep asking questions.');
+  await p.reload();f=await open(p);await read(f,'Fictional guidance for this shop.');
+  await a.p.setViewportSize({width:390,height:800});
+  await a.p.getByRole('button',{name:'Self-help insights'}).focus();
+  await a.p.getByRole('button',{name:'Self-help insights'}).press('Enter');
+  const metric=label=>a.p.locator('#ins-data dt').getByText(label,{exact:true}).locator('xpath=following-sibling::dd[1]');
+  await metric('Eligible questions').waitFor();
+  assert.equal(await metric('Eligible questions').textContent(),'2');
+  assert.equal(await metric('Explicitly resolved').textContent(),'1');
+  assert.equal(await metric('No published match').textContent(),'1');
+  assert.equal(await metric('Orders').textContent(),'1');
+  assert.equal(await metric('Answers / eligible questions').textContent(),'1 / 2 (50.0%)');
+  assert.doesNotMatch(await a.p.locator('#ins-data').textContent(),/Demo Place|Fictional guidance/);
+  await a.p.locator('#ins-language').selectOption('sw');
+  await metric('Maswali yanayohesabiwa').waitFor();
+  await a.p.locator('#insights-filter [name=from]').fill('2020-01-01');
+  await a.p.locator('#insights-filter [name=to]').fill('2020-01-01');
+  await a.p.getByRole('button',{name:'Sasisha takwimu'}).click();
+  await a.p.locator('#ins-data').getByText('Hakuna idadi ya kugawanya',{exact:true}).first().waitFor();
+});

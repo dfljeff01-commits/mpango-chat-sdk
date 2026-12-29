@@ -121,3 +121,23 @@ Log **Not reached** for an unsuccessful attempt, **Contacted** for actual
 contact, and then **Resolved** when appropriate. An archive reason is not a
 contact outcome. A stale concurrent edit is rejected and the current record
 is read back. This demo never places a call or sends a message.
+
+### Shop administrator: self-help insights
+
+Open **Self-help insights** in Setup. Select all signed-in apps or one
+permitted app and inclusive UTC dates. A question is a distinct accepted
+signed-in self-help message, not a refresh. Answer coverage is sourced
+automatic answers divided by eligible questions. Explicit resolution is
+positive feedback divided by sourced automatic answers. Negative or absent
+feedback, missing evidence, and unsupported business-data requests are
+separate. Only dated telemetry is included; historical messages without
+timestamps are not guessed or backfilled. A late feedback change after the
+selected period does not rewrite the earlier report.
+
+Callback requests are counted by consent date. Actual contact and manual
+resolution count distinct requests with the explicit event in the period,
+even when consent happened earlier. The current outstanding total spans all
+dates. Staff contact or archive does not alter automatic-answer results.
+Theme totals use fixed buckets, not question text; the report contains no
+customer identifiers, contact details, or transcript. Create and publish
+any new guidance through the existing draft and review workflow.

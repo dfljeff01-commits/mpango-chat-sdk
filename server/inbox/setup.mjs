@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {apps,embed,loopback,mountManaged,setupOrganizations,fixtureSeats} from './apps.mjs';
-import {usageReport,hasActivity,trialPending,needsHuman} from './usage.mjs';
+import {insightsReport,usageReport,hasActivity,trialPending,needsHuman} from './usage.mjs';
 import {knowledgePair} from './knowledge.mjs';
 import {state,mutate} from './state.mjs';
 
@@ -65,6 +65,12 @@ export async function setup(req,res,path,{json,body,apiError,query}){
   const {org}=operator,teams=setupOrganizations.get(org);
   if(path==='/api/setup/logout'&&method==='POST'){
     sessions.delete(token);return json(res,200,{ok:true});
+  }
+  if(path==='/api/setup/insights'&&method==='GET'){
+    const data=insightsReport(state,org,query);
+    if(data.missing)return apiError(res,404,'Choose an application from your shop.');
+    if(data.error)return apiError(res,400,data.error);
+    return json(res,200,data);
   }
   if(path==='/api/setup/usage'&&method==='GET'){
     const data=usageReport(state,org,query);

@@ -4,7 +4,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {root,service,start,stop,launch,page,open,ask} from './local-browser.mjs';
-import {usageReport} from '../../server/inbox/usage.mjs';
+import {insightsReport,usageReport} from '../../server/inbox/usage.mjs';
 
 test('usage projection: UTC boundary, current vs period, stable events and shop scope',()=>{
   const app={id:'alder_demo',org:'alder',team:'alder-care',enabled:true};
@@ -256,4 +256,25 @@ test('legacy closed trial remains pending without fabricated follow-up or handli
   assert.equal(result.tasks[0].handledAt,null);
   assert.equal(result.tasks[0].team,'seat');
   assert.equal(result.tasks[0].closed,true);
+});
+
+test('V5 insight projection reconciles question cohorts, explicit feedback, and independent dated callback events',()=>{
+  const at='2026-03-08T23:59:59.999Z', tomorrow='2026-03-09T00:00:00.000Z';
+  const question=id=>({id,role:'visitor',selfHelpAt:at,text:'Private question 202-555-0100'});
+  const request={receipt:'private-receipt',contact:'private phone',consentedAt:tomorrow,status:'archived',
+    history:[{action:'result',value:'contacted',at},{action:'result',value:'contacted',at},{action:'archive',value:'duplicate',at}]};
+  const own={org:'alder',app:'help',member:'private member',messages:[question('a'),question('a'),question('b'),question('c'),
+    {role:'assistant',replyTo:'a',kind:'answer',insightAt:at,feedbackEvents:[{value:'needs_help',at},{value:'needs_help',at},{value:'resolved',at:tomorrow}]},
+    {role:'assistant',replyTo:'b',kind:'answer',insightAt:at},
+    {role:'assistant',replyTo:'c',kind:'fallback',insightAt:at,gapTopic:'no_match',knowledgeArea:'orders'}],
+    callbacks:[request,request,{receipt:'other-receipt',consentedAt:at,status:'pending'}]};
+  const state={managedApps:[{id:'help',org:'alder',supportMode:'member'},{id:'other',org:'willow',supportMode:'member'}],
+    conversations:{one:own,two:{...own,org:'willow',app:'other'}}};
+  const query=new URLSearchParams({from:'2026-03-08',to:'2026-03-08'});
+  const result=insightsReport(state,'alder',query);
+  assert.deepEqual(result.questions,{eligible:3,automatic:2,resolved:0,unresolved:1,noFeedback:1,insufficient:1});
+  assert.deepEqual(result.areas,{balances:0,orders:1,other:0});
+  assert.deepEqual(result.callbacks,{consented:1,actualContact:1,manualResolved:0,pendingNow:1});
+  assert(!JSON.stringify(result).includes('private'));
+  query.set('app','other');assert.deepEqual(insightsReport(state,'alder',query),{missing:true});
 });

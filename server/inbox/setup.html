@@ -69,6 +69,17 @@
 <p>Both dates are inclusive, in UTC. The work queue is current and is not limited by the dates above.</p>
 <p id="usage-status" aria-live="polite"></p><div id="usage-data"></div>
 </section>
+<button type="button" id="insights-open" aria-expanded="false" aria-controls="insights">Self-help insights</button>
+<section id="insights" hidden aria-labelledby="insights-open">
+<form id="insights-filter">
+<label><span id="ins-lang">Display in</span> <select id="ins-language"><option value="en">English</option><option value="sw">Kiswahili</option></select></label>
+<label><span id="ins-app">Signed-in application</span> <select name="app"></select></label>
+<label><span id="ins-from">Insights start (UTC)</span> <input name="from" type="date" required></label>
+<label><span id="ins-to">Insights end (UTC)</span> <input name="to" type="date" required></label>
+<button id="ins-refresh" type="submit">Refresh insights</button>
+</form>
+<p id="ins-status" role="status"></p><div id="ins-data"></div>
+</section>
 <section id="integration-card" aria-labelledby="integration-title" hidden>
 <h3 id="integration-title" tabindex="-1">Website maintainer handoff</h3>
 <p id="integration-status" role="status"></p>

@@ -114,6 +114,7 @@ function signedOut(message){
   filter.elements.from.value=filter.elements.to.value=today;
   by('usage-data').replaceChildren();by('usage-status').textContent='';
   by('usage').hidden=true;by('usage-open').setAttribute('aria-expanded','false');
+  resetInsights();
   by('shop').textContent='';by('apps').replaceChildren();
   by('workspace').hidden=true;by('login').hidden=false;
   notice(message);
@@ -282,6 +283,69 @@ const metrics={
   trialInquiries:['Confirmed trial inquiries','One visitor-confirmed inquiry per conversation; not the preview.'],
   followUps:['Follow-ups marked','First agent follow-up mark; does not mean a reply was seen.']
 };
+const insKeys={
+  title:['Self-help insights','Takwimu za kujihudumia'], language:['Display in','Lugha ya ripoti'],
+  app:['Signed-in application','Programu ya walioingia'], all:['All signed-in apps','Programu zote za walioingia'],
+  from:['Insights start (UTC)','Kuanzia tarehe (UTC)'], to:['Insights end (UTC)','Hadi tarehe (UTC)'],
+  refresh:['Refresh insights','Sasisha takwimu'], load:['Loading insights…','Inapakia takwimu…'],
+  failed:['Could not load insights. Check dates and application.','Takwimu hazikupatikana. Kagua tarehe na programu.'],
+  questions:['Self-help question cohort','Maswali ya kujihudumia'], eligible:['Eligible questions','Maswali yanayohesabiwa'],
+  automatic:['Sourced automatic answers','Majibu ya kiotomatiki yenye chanzo'],
+  resolved:['Explicitly resolved','Imetatuliwa kwa uthibitisho'], unresolved:['Still need help','Bado wanahitaji msaada'],
+  noFeedback:['No feedback','Hakuna maoni'], insufficient:['Insufficient knowledge','Maarifa hayatoshi'],
+  coverage:['Answers / eligible questions','Majibu / maswali yanayohesabiwa'], solution:['Explicitly resolved / sourced answers','Yaliyothibitishwa kutatuliwa / majibu yenye chanzo'],
+  noData:['No denominator','Hakuna idadi ya kugawanya'], gaps:['Knowledge gaps and other limits','Mapengo ya maarifa na mipaka mingine'],
+  no_match:['No published match','Hakuna maarifa yaliyochapishwa yanayolingana'], clarification:['More detail or conflicting guidance','Maelezo zaidi au mwongozo unaokinzana'],
+  business_data:['Business-data or action request','Ombi la data ya biashara au kitendo'], unavailable:['Local selector did not answer','Kiteuzi cha ndani hakikujibu'],
+  areas:['Fixed knowledge themes','Mada za maarifa zilizowekwa'], balances:['Balances','Salio'], orders:['Orders','Maagizo'], other:['Other or unclear','Nyingine au haijulikani'],
+  callbacks:['Callbacks (separate from questions)','Ufuatiliaji (tofauti na maswali)'],
+  consented:['Consented requests in period','Maombi yaliyoidhinishwa katika kipindi'],
+  actualContact:['Requests actually contacted in period','Maombi yaliyowasiliana katika kipindi'],
+  manualResolved:['Manually resolved in period','Yaliyotatuliwa na mhudumu katika kipindi'],
+  pendingNow:['Pending now (all dates)','Yanayosubiri sasa (tarehe zote)'],
+  notes:['Dates are inclusive UTC. Questions are counted once by accepted date, with feedback up to period end. Only dated telemetry is counted. Contact outcomes are counted once per request by event date, independently of request date. Silence, closing and archiving are not resolution. Use the existing knowledge draft and publish flow to address gaps.',
+    'Tarehe zinajumuishwa kwa UTC. Kila swali linahesabiwa mara moja kwa tarehe ya kupokelewa, pamoja na maoni hadi mwisho wa kipindi. Takwimu zenye tarehe pekee ndizo zinazohesabiwa. Matokeo ya mawasiliano yanahesabiwa mara moja kwa kila ombi kwa tarehe ya tukio. Ukimya, kufunga na kuhifadhi si utatuzi. Tumia rasimu na uchapishaji wa maarifa kushughulikia mapengo.']
+};
+const insTr=key=>insKeys[key][by('ins-language').value==='sw'?1:0];
+let insightRun=0;
+const insForm=by('insights-filter');
+const setInsDates=()=>{const now=new Date().toISOString().slice(0,10);insForm.elements.from.value=insForm.elements.to.value=now;};
+setInsDates();
+function resetInsights(){
+  insightRun++;insForm.reset();insForm.elements.app.replaceChildren();setInsDates();
+  by('insights').hidden=true;by('insights-open').setAttribute('aria-expanded','false');
+  by('ins-status').textContent='';by('ins-data').replaceChildren();insLabels();
+}
+function insLabels(){
+  for(const [id,key] of [['insights-open','title'],['ins-lang','language'],['ins-app','app'],['ins-from','from'],['ins-to','to'],['ins-refresh','refresh']])
+    by(id).textContent=insTr(key);
+  if(insForm.elements.app.options.length)insForm.elements.app.options[0].textContent=insTr('all');
+}
+async function showInsights(){
+  const run=++insightRun, owner=scope, out=by('ins-data'), status=by('ins-status');
+  out.replaceChildren();status.textContent=insTr('load');
+  try{
+    const data=await api(owner,'insights?'+new URLSearchParams(new FormData(insForm)));
+    if(run!==insightRun||!owns(owner))return;
+    const section=(title,values)=>{
+      const list=el('dl');
+      for(const [key,count] of Object.entries(values))list.append(el('dt',insTr(key)),el('dd',String(count)));
+      out.append(el('h3',insTr(title)),list);
+    };
+    const ratio=(x,d)=>d?x+' / '+d+' ('+(100*x/d).toFixed(1)+'%)':insTr('noData');
+    section('questions',{...data.questions,coverage:ratio(data.questions.automatic,data.questions.eligible),
+      solution:ratio(data.questions.resolved,data.questions.automatic)});
+    section('gaps',data.topics);section('areas',data.areas);section('callbacks',data.callbacks);
+    out.append(el('p',insTr('notes')));status.textContent='';
+  }catch{if(run===insightRun&&owns(owner))status.textContent=insTr('failed');}
+}
+by('insights-open').onclick=()=>{
+  const panel=by('insights');panel.hidden=!panel.hidden;
+  by('insights-open').setAttribute('aria-expanded',String(!panel.hidden));if(!panel.hidden)void showInsights();
+};
+by('ins-language').onchange=()=>{insLabels();void showInsights();};
+insForm.onsubmit=e=>{e.preventDefault();void showInsights();};
+
 const usageFilter=by('usage-filter');
 let usageRun=0;
 async function showUsage(){
@@ -564,6 +628,10 @@ async function refreshApps(owner,beforeRender){
   const usageApps=usageFilter.elements.app, oldApp=usageApps.value;
   usageApps.replaceChildren(new Option('All my applications',''),...apps.map(row=>new Option(row.brandHistory.at(-1).values.title+' ('+row.id+')',row.id)));
   if(apps.some(row=>row.id===oldApp))usageApps.value=oldApp;
+  const insApps=by('insights-filter').elements.app, previousApp=insApps.value;
+  const memberApps=apps.filter(x=>x.supportMode==='member');
+  insApps.replaceChildren(new Option(insTr('all'),''),...memberApps.map(x=>new Option(x.title+' ('+x.id+')',x.id)));
+  if(memberApps.some(x=>x.id===previousApp))insApps.value=previousApp;
   if(!by('usage').hidden)void showUsage();
   const list=by('apps');
   for(const row of apps){
