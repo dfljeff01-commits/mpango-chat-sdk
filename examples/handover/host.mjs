@@ -30,6 +30,9 @@ createServer(async(req,res)=>{
     const script=await readFile(new URL('./installation-check.js',import.meta.url),'utf8');
     return res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(script);
   }
+  if(req.method==='GET'&&req.url==='/first-reply'){
+    return reply(200,await readFile(new URL('./first-reply.html',import.meta.url),'utf8'));
+  }
   if(req.method==='GET'&&req.url==='/existing')return reply(200,old);
   if(req.method==='POST'&&req.url==='/saved'){
     req.resume();

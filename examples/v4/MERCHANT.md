@@ -15,7 +15,9 @@
    page, then enable your preview. Keep the existing support link.
 3. In a visitor tab, open chat and ask one fictional question. At
    `http://127.0.0.1:4184/inbox`, sign in with the correct seat, accept and
-   send a reply. Verify the reply in the visitor tab, not only in the inbox.
+   send a reply. Open **First human reply rehearsal** from the practice page
+   for the bilingual checklist. Verify the reply in the original visitor tab,
+   not only in the inbox.
 4. Use **Manage local knowledge** to draft and preview English/Kiswahili
    questions, sources and answers. Publish, then explicitly enable. Test
    each language and an unknown question. Withdraw an obsolete entry; a
