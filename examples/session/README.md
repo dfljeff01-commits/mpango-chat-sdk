@@ -55,3 +55,35 @@ cannot use drafts or withdrawn content. Disable signed-in self-help in the same
 card to return to ordinary manual reception. Try two fictional accounts,
 including sign-out or the fixture’s expiry button: a late answer must not reach
 the next account. The host’s own pages and form remain available.
+
+## V5: walk through signed-in operation help
+
+In the fictional signed-in app, enable signed-in self-help explicitly. In
+Manage signed-in self-help, draft and publish these sample rows. No sample is
+published by default, and no sample describes a real ERP screen.
+
+| Field | English | Kiswahili |
+| --- | --- | --- |
+| Balance question | Where do I find balance information? | Ninaweza kupata wapi taarifa za salio? |
+| Balance alias | How do I find the balance guide? | Ninawezaje kupata mwongozo wa salio? |
+| Balance answer | In this fictional exercise, ask your administrator where the balance guide is kept. No balance is looked up here. | Katika zoezi hili la kubuni, muulize msimamizi mwongozo wa salio ulipo. Salio halisi haliangaliwi hapa. |
+| Source | Fictional balance guide | Mwongozo wa salio wa kubuni |
+| Order question | Where do I find order records? | Ninaweza kupata wapi rekodi za maagizo? |
+| Order alias | How do I find the order list? | Ninawezaje kuona maagizo? |
+| Order answer | In this fictional exercise, ask your administrator where order records are kept. | Katika zoezi hili la kubuni, muulize msimamizi wako rekodi za maagizo zilipo. |
+| Source | Fictional order guide | Mwongozo wa maagizo wa kubuni |
+
+Try the aliases, then try “Balances” / “Salio” (clarify), “How much
+does Sample Shop owe?” / “Salio ni kiasi gani?” (no business data), and a
+question with no published match (no reliable answer). Two published matches
+also ask for clarification. An answer with a source has two feedback choices.
+No selection means no feedback. Selecting **Still need help** records feedback
+for that answer only; it does not assign an agent or create a request.
+
+Local retrieval compares normalized text and explicitly published aliases
+inside the current app and language. The offline selector receives an opaque
+slot for an unambiguous match, not the question, source text, account, or
+business data. The test adapter can hold, reject, or return the slot. The
+service checks current authorization and publication before showing a sourced
+reply. No external provider, real model, ERP read, action execution, message
+delivery, or billing is connected or verified.

@@ -59,3 +59,22 @@ footer span { padding:0 4px; }
   margin:6px 14px; padding:6px; background:#fff; font-size:14px;
 }
 #trial-channel { flex:none; margin:4px 14px; font-size:12px; }
+
+.answer-feedback {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-top: .4rem;
+}
+.answer-feedback button {
+  padding: .3rem .45rem;
+  border: 1px solid currentColor;
+  border-radius: .35rem;
+  background: transparent;
+  color: inherit;
+}
+.answer-feedback button[aria-pressed="true"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.answer-feedback small { flex-basis: 100%; }

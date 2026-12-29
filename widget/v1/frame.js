@@ -154,6 +154,8 @@
       label.textContent=translate(label.dataset.key);
       const prefix=label.parentElement.querySelector('.source-prefix');
       if(prefix)prefix.textContent=translate("Source")+": ";
+      const feedback=label.parentElement.querySelector(".answer-feedback");
+      if(feedback)updateFeedback(feedback);
     }
     presentTrial();
     say(paused?pausedKey:statusKey);
@@ -287,6 +289,47 @@
     await opening;
   }
   const thread = (action) => "conversation/"+session.id+(action?"/"+action:"");
+  const feedbackLabels={resolved:["Resolved","Imetatuliwa"],needs_help:["Still need help","Bado nahitaji msaada"]};
+  function renderFeedback(label,m){
+    let panel=label.parentElement.querySelector(".answer-feedback");
+    if(!panel){
+      panel=document.createElement("div");panel.className="answer-feedback";
+      const status=document.createElement("small");status.setAttribute("role","status");
+      for(const [value,[en,sw]] of Object.entries(feedbackLabels)){
+        const button=document.createElement("button");button.type="button";
+        button.dataset.feedback=value;button.dataset.key=en;button.dataset.sw=sw;
+        button.addEventListener("click",async()=>{
+          const current=session;
+          if(panel.dataset.busy||closed||paused||!current)return;
+          panel.dataset.busy="1";
+          try {
+            const result=await api(thread("feedback"),{messageId:m.id,value});
+            if(current!==session||!panel.isConnected)return;
+            panel.dataset.value=result.value;
+            status.textContent=lang==="sw"?"Maoni yamehifadhiwa.":"Feedback saved.";
+          }catch{
+            if(current===session&&panel.isConnected)
+              status.textContent=lang==="sw"?"Maoni hayajathibitishwa. Jaribu tena.":"Feedback not confirmed. Please retry.";
+          }finally{
+            delete panel.dataset.busy;
+            updateFeedback(panel);
+          }
+        });
+        panel.append(button);
+      }
+      panel.append(status);
+      label.parentElement.append(panel);
+    }
+    if(!panel.dataset.busy)panel.dataset.value=m.feedback??"";
+    updateFeedback(panel);
+  }
+  function updateFeedback(panel){
+    for(const button of panel.querySelectorAll("button")){
+      button.textContent=lang==="sw"?button.dataset.sw:button.dataset.key;
+      button.setAttribute("aria-pressed",String(button.dataset.feedback===panel.dataset.value));
+      button.disabled=closed||paused;
+    }
+  }
   function renderMessage(m) {
     const name = m.role==="assistant"?"AUTOMATED ASSISTANT":m.role==="agent"?"HUMAN SUPPORT":m.displayed?"YOU · DISPLAYED TO AGENT":"YOU · ACCEPTED BY LOCAL SERVICE";
     let label = rendered.get(m.id);
@@ -305,6 +348,7 @@
       }
       rendered.set(m.id,label);
     }
+    if(member&&m.role==="assistant"&&m.kind==="answer"&&m.source)renderFeedback(label,m);
     label.dataset.key=name;
     if (label.textContent!==translate(name)) label.textContent=translate(name);
   }

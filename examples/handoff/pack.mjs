@@ -27,7 +27,7 @@ const files=[
  ...['README.md','apps.json','knowledge.json','counter.html','trade.html','trade.mjs','serve.mjs','access.mjs'].map(f=>'examples/mount/'+f),
  'examples/inbox/README.md','examples/inbox/serve.mjs',
  'examples/knowledge/README.md','examples/knowledge/sample.json','tests/inbox/knowledge.test.mjs','tests/inbox/repair.test.mjs',
- 'server/inbox/assistant.mjs','tests/inbox/assistant.test.mjs',
+ 'server/inbox/assistant.mjs','tests/inbox/assistant.test.mjs','tests/inbox/v5-selector.test.mjs',
  'examples/plain-html/README.md','examples/plain-html/serve.mjs','examples/plain-html/index.html',
  'examples/plain-html/host.css','examples/plain-html/contact.html','examples/plain-html/request-received.html',
  'examples/react/README.md','examples/react/index.html','examples/react/app.mjs','examples/react/package.json',

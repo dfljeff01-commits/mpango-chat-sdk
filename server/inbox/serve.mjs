@@ -8,7 +8,7 @@ import { setup, publicBrand, onboard } from './setup.mjs';
 import { state, mutate } from './state.mjs';
 import { assistantEvidence, queryKnowledge, evidence, managedSources } from './knowledge.mjs';
 
-import { decideReply } from './assistant.mjs';
+import { decideReply, memberIntent } from './assistant.mjs';
 
 const knowledgeFile=process.env.CHAT_KNOWLEDGE_FILE;
 const assistantEnabled=Boolean(knowledgeFile && process.env.CHAT_ASSISTANT==='1');
@@ -69,6 +69,12 @@ const fallbackText={
   sw:'Sina jibu la kuaminika. Unaweza kuomba msaada wa mhudumu.'
 };
 
+const memberGuidance={
+  clarify:{en:'Which task do you need help with: finding balances or viewing orders?',
+    sw:'Unahitaji maelekezo ya kazi gani: kuangalia salio au kuona maagizo?'},
+  data:{en:'I can explain how to use the system, but I cannot check actual balances or orders or take actions for you.',
+    sw:'Naweza kueleza jinsi ya kutumia mfumo, lakini siwezi kuangalia salio au maagizo halisi wala kufanya vitendo kwa niaba yako.'}
+};
 const memberFallback={
   en:'I don’t have a reliable answer. You can keep asking questions.',
   sw:'Sina jibu la kuaminika. Unaweza kuendelea kuuliza maswali.'
@@ -285,7 +291,7 @@ async function dispatch(req,res,path,data,assistantOptions) {
         unread:(!apps.get(c.app)?.managed||needsHuman(c))?c.messages.filter(m=>m.role==='visitor'&&!m.displayed).length:0
       }))});
   }
-  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive))?$/.exec(path);
+  const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive|feedback))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
   const chat=lookup(state.conversations,id);
@@ -335,6 +341,18 @@ async function dispatch(req,res,path,data,assistantOptions) {
       handledAt:chat.trial.archived?.at??chat.trial.followedUp?.at??chat.trial.lastAction?.at??null}}:{}),
       takeoverReason:reason(chat),recipients:state.accounts.filter(a=>a.id!==account.id&&authorized(a,chat)).map(a=>a.id)}:{})});
   if (method!=='POST') return apiError(res,405,'Method not allowed');
+  if(action==='feedback'){
+    if(account||!chat.member)return apiError(res,403,'Member action required');
+    if(chat.closed)return apiError(res,409,'Conversation ended');
+    if(!['resolved','needs_help'].includes(data?.value)||typeof data?.messageId!=='string')
+      return apiError(res,400,'Choose a feedback response');
+    const target=visitorHistory(chat).find(m=>m.id===data.messageId&&m.role==='assistant'&&m.kind==='answer');
+    if(!target)return apiError(res,404,'Current answer not found');
+    if(target.feedback!==data.value)mutate(next=>{
+      next.conversations[id].messages.find(m=>m.id===target.id).feedback=data.value;
+    });
+    return json(res,200,{value:data.value});
+  }
   if(action==='trial'){
     if(account)return apiError(res,403,'Visitor action required');
     if(!apps.get(chat.app).trial)return apiError(res,404,'Trial inquiry unavailable');
@@ -488,7 +506,11 @@ async function dispatch(req,res,path,data,assistantOptions) {
         const language=data.language==='sw'?'sw':'en';
         const query={language,question:message.text};
         const registration=apps.get(active.app), gate=registration?.autoReplyGate??0;
-        let selected=await decideReply(eligibleEvidence(active,query),assistantOptions);
+        const intent=active.member?memberIntent(message.text):'guide';
+        const matches=intent==='guide'?eligibleEvidence(active,query):[];
+        let selected=intent!=='guide'||(active.member&&matches.length>1)
+          ? {kind:'fallback',text:memberGuidance[intent==='data'?'data':'clarify'][language]}
+          : await decideReply(matches,{...assistantOptions,minimal:Boolean(active.member)});
         const latestApp=apps.get(active.app);
         const verified=active.member?await memberIdentity(req,latestApp):null;
         const allowed=active.member?
