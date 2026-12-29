@@ -3,11 +3,10 @@
 Local loopback only. Use a fictional shop and private disposable files. No
 production or customer data. See [merchant steps](MERCHANT.md) and [host steps](INTEGRATE.md).
 
-## Prepare
+## 1. Use an unpacked candidate
 
-From the exact candidate checkout run `node examples/handoff/pack.mjs NEW_ABSOLUTE_DIRECTORY`.
-The parent must exist and the output must be new and outside the source.
-From the unpacked package, with Node.js 24 or later and a local browser:
+Use Node.js 24 or later and a local browser. Open a terminal in the unpacked
+package and run:
 ```sh
 node examples/v4/start.mjs
 ```
@@ -26,6 +25,36 @@ Without `--reuse` a new independent directory is created. If either port is
 busy, stop the owning rehearsal from its original terminal and retry; the
 launcher does not stop it for you. Keep the private directory out of Git and
 do not use it for real data.
+
+### Prepare the fictional roles and test the first reply
+
+1. Check `http://127.0.0.1:4184/inbox` and the blank
+   `http://127.0.0.1:4198`. In a separate terminal use
+   `node examples/setup/access.mjs "ABSOLUTE_PRIVATE_DIRECTORY/state.json" operator`.
+   Replace the quoted argument with the printed directory and its state.json.
+   Leave the first terminal running; use this same command in POSIX or PowerShell.
+   Enter the result privately in `http://127.0.0.1:4184/onboard`.
+2. Open a new fictional shop with two different seats. Hand the proper code
+   only to each rehearsal role; use **Clear displayed codes** when finished.
+   If needed, recover your own synthetic role with the same utility and
+   `admin SHOP` or `seat SEAT`. Never paste codes into Git, screenshots,
+   chat transcripts sent to reviewers, or the website.
+3. Time preparation and new-shop opening separately. Start merchant timing
+   when the service and merchant/seat roles are ready. Record app setup/copy,
+   embedding and enablement, then the first human reply visible to the visitor.
+   Browser automation is a rehearsal with known steps, not first-use evidence.
+   Record where a new person needs help in a separate human trial.
+4. Reproduce previously accepted flows with the full suite: English/Kiswahili
+   citations, real handoff, closed pending trial, shift change, and ledger.
+   Validate the React member route, host's own login/navigation/form, and
+   unmount. Use [the member demo](../session/README.md); install locked
+   dependencies with `npm ci --prefix examples/react --ignore-scripts`.
+
+Use the complete application ID from the card, not the short suffix.
+If either service stops responding, check 4184 and 4198 and the launcher
+terminal. Restart using the quoted private directory with `--reuse` rather
+than creating a new store. Disable and remove the widget; check the original
+Save and Help remain usable.
 
 ### Optional manual startup
 
@@ -53,32 +82,22 @@ $env:CHAT_STATE_FILE = Join-Path $private 'state.json'
 node server/inbox/serve.mjs
 ```
 
-1. Check `http://127.0.0.1:4184/inbox` and the blank
-   `http://127.0.0.1:4198`. In a separate terminal use
-   `node examples/setup/access.mjs ABSOLUTE_PRIVATE_STATE_FILE operator`.
-   Enter the result privately in `http://127.0.0.1:4184/onboard`.
-2. Open a new fictional shop with two different seats. Hand the proper code
-   only to each rehearsal role; use **Clear displayed codes** when finished.
-   If needed, recover your own synthetic role with the same utility and
-   `admin SHOP` or `seat SEAT`. Never paste codes into Git, screenshots,
-   chat transcripts sent to reviewers, or the website.
-3. Time preparation and new-shop opening separately. Start merchant timing
-   when the service and merchant/seat roles are ready. Record app setup/copy,
-   embedding and enablement, then the first human reply visible to the visitor.
-   Browser automation is a rehearsal with known steps, not first-use evidence.
-   Record where a new person needs help in a separate human trial.
-4. Reproduce previously accepted flows with the full suite: English/Kiswahili
-   citations, real handoff, closed pending trial, shift change, and ledger.
-   Validate the React member route, host's own login/navigation/form, and
-   unmount. Use [the member demo](../session/README.md); install locked
-   dependencies with `npm ci --prefix examples/react --ignore-scripts`.
+## 2. Build from source
 
-## Use the original package for upgrade and rollback
+From the exact source archive run `node examples/handoff/pack.mjs "ABSOLUTE_NEW_DIRECTORY"`.
+The parent must exist. The destination must be new and outside the source.
+Use Git archives, not a checkout that rewrites committed line endings.
+To try the resulting package without installing dependencies, use section 1.
+
+## 3. Full maintainer verification
+
+### Use the original package for upgrade and rollback
 
 Build each reference from its own source and its own packager:
 
 | Package | Exact source commit | Verification variable |
 | --- | --- | --- |
+| Sequence 18 | `529dc76e4fd2b13a46f050ee30fab53932afda15` | `MPANGO_V18_PACKAGE` |
 | V3.0 | `78ae37eb81e20c2f5b1eea58838c6f4652454a4e` | `MPANGO_V3_PACKAGE` |
 | V2.5 | `50e2dc231573bf0b19b98147993625c2e66e52fe` | `MPANGO_V25_PACKAGE` |
 | V2.0 | `30d6680e6c723d3638c9d2e9632e10401dc9d1d2` | `MPANGO_V2_PACKAGE` |
@@ -89,8 +108,14 @@ From a checkout that contains those commits, use
 extract it to a newly created source directory with
 `tar -xf ABSOLUTE_ARCHIVE_PATH -C ABSOLUTE_SOURCE_DIRECTORY`, then run that
 directory's `node examples/handoff/pack.mjs NEW_ABSOLUTE_PACKAGE_PATH`.
-Keep all five package directories and private state files separate. Install
-locked dependencies in each, not in the original source directories.
+Keep all six package directories (candidate and five references) separate.
+Store private state outside the packages. Install locked dependencies with
+`npm ci --prefix examples/react --ignore-scripts` in each package, not in
+its source tree. Sequence 18 permits only `examples/react/node_modules` as
+an installation artifact. To reproduce its manifest, archive the exact
+commit, run the original packer, and compare the raw-byte SHA-256 of each
+of the 108 files, keyed by relative slash-delimited path, with
+[v18-manifest.json](v18-manifest.json). Do not normalize bytes.
 
 Use V3 to create an enabled HTML app, publish a brand, make a visitor inquiry
 and leave a trial pending. Exercise signed-in React help with the frozen
@@ -108,15 +133,36 @@ only. They are not reconciled into V3 or silently discarded. After sign-off,
 remove only this rehearsal's private files and archive if no evidence is
 needed. A real migration requires a separate approved retention plan.
 
-## Verify and clean up
+### Verify and clean up
 
-On both POSIX and PowerShell, set the four absolute package variables above
-and `CHROMIUM_PATH` to an actual browser executable. Have all rehearsal
-processes stopped. Run the same entry point from the new package:
+Stop all rehearsal processes first. In the candidate directory, provide five
+reference directories and the actual Chromium executable before running.
 
-```
+POSIX:
+```sh
+export MPANGO_V18_PACKAGE="/absolute/Sequence 18"
+export MPANGO_V3_PACKAGE="/absolute/V3"
+export MPANGO_V25_PACKAGE="/absolute/V2.5"
+export MPANGO_V2_PACKAGE="/absolute/V2"
+export MPANGO_PRIOR_PACKAGE="/absolute/Prior React"
+export CHROMIUM_PATH="/absolute/Chrome"
 node ./examples/v4/verify.mjs
 ```
+
+PowerShell:
+```powershell
+$env:MPANGO_V18_PACKAGE = 'C:\Rehearsal\Sequence 18'
+$env:MPANGO_V3_PACKAGE = 'C:\Rehearsal\V3'
+$env:MPANGO_V25_PACKAGE = 'C:\Rehearsal\V2.5'
+$env:MPANGO_V2_PACKAGE = 'C:\Rehearsal\V2'
+$env:MPANGO_PRIOR_PACKAGE = 'C:\Rehearsal\Prior React'
+$env:CHROMIUM_PATH = 'C:\Rehearsal\Chrome.exe'
+node ./examples/v4/verify.mjs
+```
+
+The runner rejects missing paths, package aliases and a wrong sequence 18
+package before starting the suite. The standalone sequence 18 rollback
+test uses the same identity check before starting its old service.
 
 Check the exit status (`$?` in POSIX, `$LASTEXITCODE` in PowerShell), counts,
 timings, test browser/OS and the distinct old/new packages used. For a
@@ -182,13 +228,9 @@ for a member application, sign in on the host before testing again. If chat
 stops responding, check the local launcher first; the original form and help
 remain separate.
 
-## Batch 19: compare and restore sequence 18
+## Compare and restore sequence 18
 
-Start with [the one-page rehearsal](START-HERE.md). For Batch 19 verification,
-also build the exact sequence 18 source `529dc76e4fd2b13a46f050ee30fab53932afda15`
-using its own archived source and own packer, as above. Set
-`MPANGO_V18_PACKAGE` to that separate clean package, in addition to the four
-existing variables. It is not a substitute for any of the four.
+Use the frozen sequence 18 reference above.
 Create state in sequence 18 and stop its writer before taking a backup.
 Run the candidate from a working copy. Stop it and preserve the new state
 separately. Restore sequence 18 from the untouched backup in a new location;

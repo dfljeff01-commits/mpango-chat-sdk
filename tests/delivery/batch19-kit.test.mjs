@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
-import {copyFile,mkdtemp,readFile,realpath,rm,writeFile} from 'node:fs/promises';
+import {copyFile,cp,mkdtemp,readFile,realpath,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {isAbsolute,join,sep} from 'node:path';
+import {join,sep} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {test} from 'node:test';
+import {verifyV18} from '../../examples/v4/package-check.mjs';
 import {ask,launch,open,page,reply,root,service,signIn,start,stop,wait} from './local-browser.mjs';
 
 const host='http://127.0.0.1:4198';
@@ -125,13 +126,38 @@ test('Batch 19: launch a clean kit, follow the handoff, remove and reconnect onc
   assert.equal(await visitor.locator('mpango-chat-host').count(),1);
 });
 
+test('V18 preflight verifies package contents and rejects missing paths, aliases, and wrong packages',async t=>{
+  const current=fileURLToPath(root), old=await verifyV18(current,process.env);
+  const scratch=await mkdtemp(join(tmpdir(),'v18-preflight '));
+  t.after(()=>rm(scratch,{recursive:true,force:true}));
+  const copy=join(scratch,'old package copy'),wrong=join(scratch,'candidate copy'),alias=join(scratch,'alias');
+  await cp(old,copy,{recursive:true,filter:path=>!path.endsWith(join('examples','react','node_modules'))});
+  const env=value=>({...process.env,MPANGO_V18_PACKAGE:value});
+  assert.equal(await verifyV18(current,env(copy)),await realpath(copy));
+  await assert.rejects(verifyV18(current,env('')),/Set MPANGO_V18_PACKAGE/);
+  await assert.rejects(verifyV18(current,env(join(scratch,'missing'))),/existing package directory/);
+  await assert.rejects(verifyV18(current,env(current)),/distinct package directories/);
+  await symlink(await realpath(current),alias,process.platform==='win32'?'junction':'dir');
+  await assert.rejects(verifyV18(current,env(alias)),/distinct package directories/);
+  const pack=spawnSync(process.execPath,['examples/handoff/pack.mjs',wrong],{cwd:current,encoding:'utf8'});
+  assert.equal(pack.status,0,pack.stderr);
+  function checkEntry(path,match){
+    const check=spawnSync(process.execPath,['examples/v4/verify.mjs'],{cwd:current,env:env(path),encoding:'utf8',timeout:10000});
+    assert.equal(check.error,undefined);
+    assert.equal(check.status,1);
+    assert.equal(check.stdout,'');
+    assert.match(check.stderr,match);
+  }
+  await assert.rejects(verifyV18(current,env(wrong)),/not the frozen package/);
+  checkEntry(wrong,/not the frozen package/);
+  const changed=join(copy,'examples','v4','MAINTAINER.md');
+  await writeFile(changed,Buffer.concat([await readFile(changed),Buffer.from(' ')]));
+  await assert.rejects(verifyV18(current,env(copy)),/content differs/);
+  checkEntry(copy,/content differs/);
+});
+
 test('Batch 19: run the exact sequence 18 package before/after restoring its untouched backup',{timeout:80000},async t=>{
-  const v18=process.env.MPANGO_V18_PACKAGE;
-  assert(v18&&isAbsolute(v18),'Set MPANGO_V18_PACKAGE to the separately packed sequence 18.');
-  const packagePath=await realpath(v18),latest=await realpath(fileURLToPath(root));
-  const other=['MPANGO_V3_PACKAGE','MPANGO_V25_PACKAGE','MPANGO_V2_PACKAGE','MPANGO_PRIOR_PACKAGE'];
-  assert.notEqual(packagePath,latest);
-  for(const key of other){if(process.env[key])assert.notEqual(packagePath,await realpath(process.env[key]));}
+  const packagePath=await verifyV18(fileURLToPath(root),process.env);
   const old=pathToFileURL(packagePath+sep);
   const dir=await mkdtemp(join(tmpdir(),'batch18-restore-')),browser=await launch();
   t.after(async()=>{await browser.close();await rm(dir,{recursive:true,force:true});});

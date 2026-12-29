@@ -12,6 +12,15 @@ const panel=p=>p.locator('#integration-card');
 const feedback=(p,text)=>p.locator('#integration-status').filter({hasText:text}).waitFor();
 const card=(p,title)=>p.locator('article').filter({has:p.getByRole('heading',{name:title,exact:true})});
 const requestPath='/api/setup/apps';
+const assertClipboard=(actual,expected)=>assert.equal(actual.replace(/\r\n/g,'\n'),expected);
+test('clipboard only permits platform CRLF line endings',()=>{
+  const text='App: acacia_public\nURL: https://example.test/help\n';
+  assertClipboard(text,text);
+  assertClipboard(text.replace(/\n/g,'\r\n'),text);
+  for(const bad of [text+' ',text.replace('\n','\r'),text.split('\n')[0]+'\n',text.replace('acacia','alder'),text.replace('/help','/support')]){
+    assert.throws(()=>assertClipboard(bad,text),{code:'ERR_ASSERTION'});
+  }
+});
 async function rehearsal(t){
   const dir=await mkdtemp(join(tmpdir(),'card-test-')),file=join(dir,'state.json');
   await start(t,root,'server/inbox/serve.mjs',[],service+'/setup',{CHAT_STATE_FILE:file,CHAT_SETUP:'1'});
@@ -158,7 +167,7 @@ test('handoff is public and read-only; move, switch, and sign-out cannot export 
   await p.bringToFront();
   await button(panel(p),'Copy instructions').click();
   await feedback(p,'Dated snapshot copied');
-  assert.equal(await p.evaluate(()=>navigator.clipboard.readText()),pub);
+  assertClipboard(await p.evaluate(()=>navigator.clipboard.readText()),pub);
   for(const secret of ['Unpublished rehearsal label','Other Shop Label','willow_hidden-app','alder-care',
     ...Object.values(before.setupAdmins),...before.accounts.map(account=>account.code)])assert(!pub.includes(secret));
   assert.deepEqual(await disk(),before);
