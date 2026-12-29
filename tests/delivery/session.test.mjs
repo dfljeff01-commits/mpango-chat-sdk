@@ -310,7 +310,7 @@ test('managed account help: new merchant, separate member and guest work, restar
   assert(!JSON.stringify(saved).includes('unsent draft'));
 });
 
-async function selfHelpFixture(t,{held=false}={}){
+async function selfHelpFixture(t,{held=false,newShop}={}){
   const temp=await mkdtemp(join(tmpdir(),'member-self-help-')),file=join(temp,'state.json');
   const config=fileURLToPath(new URL('examples/session/apps.json',root));
   const runner=join(temp,'inference.mjs'), gate=join(temp,'infer');
@@ -325,15 +325,24 @@ async function selfHelpFixture(t,{held=false}={}){
     "}return candidates[0]?.id;}finally{await writeFile(gate+'.ended','1');}}});"
   ].join('\n'));
   const startSupport=()=>start(t,root,held?runner:'server/inbox/serve.mjs',[],service+'/setup',{
-    CHAT_APPS_FILE:config,CHAT_STATE_FILE:file,CHAT_SETUP:'1'
+    CHAT_APPS_FILE:config,CHAT_STATE_FILE:file,CHAT_SETUP:'1',...(newShop?{CHAT_ONBOARD:'1'}:{})
   });
   let support=await startSupport();
   await start(t,root,'examples/session/serve.mjs',[],saas,{
-    CHAT_APPS_FILE:config,SESSION_MANAGED_SHOP:'alder:alder_help:en',SESSION_SECOND_SHOP:'willow:willow_help:en'
+    CHAT_APPS_FILE:config,SESSION_MANAGED_SHOP:newShop?newShop+':'+newShop+'_help:en':'alder:alder_help:en',SESSION_SECOND_SHOP:'willow:willow_help:en'
   });
   const browser=await launch();
   t.after(async()=>{await browser.close();await rm(temp,{recursive:true,force:true});});
   const disk=async()=>JSON.parse(await readFile(file,'utf8'));
+  if(newShop){
+    const op=await page(browser,service+'/onboard');
+    await op.getByLabel('Local operator code').fill((await disk()).setupOperator);
+    for(const [name,value] of [['org',newShop],['first','day'],['backup','night']])
+      await op.locator('[name='+name+']').fill(value);
+    await op.getByRole('button',{name:'Create rehearsal shop'}).click();
+    await op.getByRole('heading',{name:'Private handoff'}).waitFor();
+    await op.getByRole('button',{name:'Clear displayed codes'}).click();
+  }
   async function shop(org,answer,{backup}={}){
     const p=await page(browser,service+'/setup');
     await p.getByLabel('Administrator code').fill((await disk()).setupAdmins[org]);
@@ -362,7 +371,7 @@ async function selfHelpFixture(t,{held=false}={}){
     await card.getByRole('button',{name:'Publish knowledge draft'}).and(card.locator(':enabled')).waitFor();
     return {p,card,enable,publish:card.getByRole('button',{name:'Publish knowledge draft'})};
   }
-  return {browser,shop,disk,gate,restart:async()=>{await stop(support.p);support=await startSupport();}};
+  return {browser,shop,disk,gate,stopSupport:()=>stop(support.p),restart:async()=>{await stop(support.p);support=await startSupport();}};
 }
 test('V5 member self-help: opt-in, bilingual sourced replies, no waiting item, restore manual and isolate shops',async t=>{
   const h=await selfHelpFixture(t);
@@ -711,4 +720,77 @@ test('V5 self-help insights: scoped dashboard uses explicit feedback and bilingu
   await a.p.locator('#insights-filter [name=to]').fill('2020-01-01');
   await a.p.getByRole('button',{name:'Sasisha takwimu'}).click();
   await a.p.locator('#ins-data').getByText('Hakuna idadi ya kugawanya',{exact:true}).first().waitFor();
+});
+
+test('V5 pilot: new private shop journeys reconcile and leave the host intact after removal',async t=>{
+  const startTime=performance.now();
+  const org='kijani', h=await selfHelpFixture(t,{newShop:org});
+  const a=await h.shop(org,'In this fictional shop, ask a maintainer for the order guide.',{backup:org+'-night'});
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas+'?view=react');await p.setViewportSize({width:390,height:844});
+  await identity(p,linden);
+  let f=await open(p);
+  await ask(p,f,'Where are my orders?');
+  await read(f,'In this fictional shop, ask a maintainer for the order guide.');
+  await f.getByRole('button',{name:'Resolved',exact:true}).click();
+  await f.getByText('Feedback saved.',{exact:true}).waitFor();
+  await f.locator('#message').press('Escape');
+  await f.locator('#chat').waitFor({state:'hidden'});
+  await identity(p,river);f=await open(p);await noOtherLane(f);
+  await ask(p,f,'Which orders process should I use for a fictional replacement?');
+  await read(f,'I don’t have a reliable answer. You can keep asking questions.');
+  await f.getByRole('button',{name:'Request a callback'}).click();
+  await f.getByLabel('Issue summary').fill('Explain fictional replacements.');
+  await f.getByLabel('Fictional phone number').fill('202-555-0148');
+  await f.getByLabel('I agree to save these details for follow-up.').check();
+  await f.getByRole('button',{name:'Confirm callback'}).click();
+  await f.locator('#callback-status span').waitFor();
+  await f.locator('#message').press('Escape');await f.locator('#chat').waitFor({state:'hidden'});
+  const [day,night]=(await h.disk()).accounts.filter(x=>x.org===org);
+  const getDesk=async seat=>{
+    const desk=await signIn(h.browser,seat.code);
+    await desk.getByRole('button',{name:'Callback work list'}).click();
+    await desk.getByRole('button',{name:/^CB-/}).click();
+    return desk;
+  };
+  const work=async(desk,action)=>{
+    await desk.locator('#cb-action').selectOption(action);
+    await desk.getByRole('button',{name:'Save callback action'}).click();
+  };
+  const d=await getDesk(day);
+  await work(d,'claim');await d.getByText('Explain fictional replacements.',{exact:true}).waitFor();
+  await work(d,'transfer:'+night.id);
+  await d.getByText('Explain fictional replacements.',{exact:true}).waitFor({state:'detached'});
+  const n=await getDesk(night);
+  await work(n,'result:contacted');
+  await n.getByRole('button',{name:/^CB-.*Contacted/}).waitFor();
+  await work(n,'result:resolved');
+  await n.getByRole('button',{name:/^CB-.*Resolved/}).waitFor();
+  const metric=label=>a.p.locator('#ins-data dt').getByText(label,{exact:true}).locator('xpath=following-sibling::dd[1]');
+  await a.p.getByRole('button',{name:'Self-help insights'}).click();await metric('Eligible questions').waitFor();
+  for(const [label,value] of [['Eligible questions','2'],['Explicitly resolved','1'],['Consented requests in period','1'],
+    ['Requests actually contacted in period','1'],['Manually resolved in period','1'],['Pending now (all dates)','0']])
+    assert.equal(await metric(label).textContent(),value);
+  await h.stopSupport();
+  await p.getByLabel('Sample preference').fill('Host works with support stopped.');
+  await p.getByRole('button',{name:'Save preferences'}).click();
+  await p.getByRole('heading',{name:'Sample preferences saved.'}).waitFor();
+  await h.restart();await p.getByRole('link',{name:'Dashboard'}).click();f=await open(p);
+  await f.getByRole('button',{name:'Request a callback'}).click();
+  await f.locator('#callback-status span').waitFor();
+  await f.locator('#message').press('Escape');await f.locator('#chat').waitFor({state:'hidden'});
+  const oldFrames=new Set(p.frames().filter(x=>x!==p.mainFrame()));
+  const newRequests=[];
+  p.on('request',req=>{
+    if(!req.url().startsWith(service))return;
+    try{if(!oldFrames.has(req.frame()))newRequests.push(req.method());}catch{}
+  });
+  await p.getByRole('button',{name:'Remove account widget'}).click();
+  await p.locator('mpango-chat-host').waitFor({state:'detached'});
+  await p.getByLabel('Sample preference').fill('Host works after uninstall.');
+  await p.getByRole('button',{name:'Save preferences'}).click();
+  await p.getByRole('heading',{name:'Sample preferences saved.'}).waitFor();
+  assert.deepEqual(newRequests,[]);
+  console.log('V5 pilot scripted wall ms (not first-user elapsed):',Math.round(performance.now()-startTime));
 });

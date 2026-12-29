@@ -13,3 +13,5 @@ Record four elapsed intervals separately: launcher and role preparation, shop co
 ## Kiswahili: zoezi la ndani
 
 Endesha `node examples/v4/start.mjs` katika kifurushi. Tumia taarifa za kubuni. Mmiliki athibitishe duka, programu, anwani na mhudumu; msimamizi wa tovuti atumie maagizo ya sasa na aweke msimbo mara moja. Kagua usakinishaji kwenye ukurasa wa mazoezi. Mgeni atume swali na mhudumu ajibu katika kikasha tofauti. Hakikisha mgeni anaona jibu lenye lebo **MHUDUMU** katika kichupo chake. Ukiondoa gumzo, hakikisha fomu na usaidizi wa awali bado vinafanya kazi. Hifadhi nakala ya hali ya awali tofauti unapojaribu kurudi kwenye toleo la awali.
+
+For the signed-in V5 rehearsal, use the [V5 one-page guide](V5-QUICKSTART.md).
