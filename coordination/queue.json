@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sequence": 24,
+  "sequence": 25,
   "repository": "dfljeff01-commits/mpango-chat-sdk",
   "jobs": [
     {
@@ -470,6 +470,32 @@
           "保留第 23 版回访筛选、报表范围、接入说明修复。独立原 V4 回退每人全新状态三次，错误与缺失历史分别必须在历史校验处被拦截。旧包用 59abcd469dd4e205bae884c3b055b26f6762e512 原打包器单独生成。",
           "干净包原五份历史参照。MJ 用 node ./examples/v4/verify.mjs 跑 135 项加新增全量，Lee 同版独立复跑 127 项加新增普通业务，原 8 项仍单列。Lee 以虚构店铺从正常界面额外复验连续交接，不承担权限专项。保留每人首轮、复测与未测，C4 如实报命令、环境和计数。批末交 CTO Windows 复核。"
         ]
+      },
+      {
+        "id": "v5-continuity",
+        "title": "V5 会员草稿保留与官网 Ask MPANGO 弹窗独立联调",
+        "MJ": [
+          "序号 25，保留前十九项。MJ 首轮基线 6a304e55682e990037cf051bc82525ae025df4b6，上轮 Lee df126a01a34477311a8b287cfc394c9d8d502cc1。只按已签名 WORK.target 接续。普通缺陷照旧退修，无 Codex-L 会签。",
+          "第 24 版 Windows 全量 135/136，tests/delivery/session.test.mjs 撤回知识后会员窗口不可见，单测复跑三次通过。另两次独立复现草稿丢失。会员打开窗口输入未发送的问题，在演练端已返回 /chat-verify 成功、CHAT 尚未消费的间隔内，用正常管理流程撤回知识，完成后放行校验。观察到会话 GET 503、换帧、窗口关闭，重开为空，未自动发送。保留原失败证据。",
+          "修复仅知识变动且会员持续有效时的误关窗。检查 managed 应用替换与异步校验交错，使用最新授权和已发布知识，有限次重校验。不可直接绕过变更检查、吞掉 401/503 或持久化草稿。加入确定性时序回归，用可观察信号控制交错，证明旧版失败、修订后通过。保留原测试和可用性边界。",
+          "#1 仅用公开 dfljeff01-commits/MPANGO-WEB 65f0834e292b6540b0629cce657d732e8f59062b 的一次性隔离副本与本轮最终 CHAT React hook。先核本单 dispatch 同提交 coordination/V5-WEB-1.json 原始字节 SHA256 c371c98aa62e2272802648c9859ec2c5b5e496f683c568f444ba5529a66cec3d。只作数据，限 src/components/Support.tsx 和 src/components/ui/dialog.tsx，按列出顺序用原始 Git blob 字节偏移插入 UTF-8，核前后 blob 与目标树 158cc1c70a017483ea9b061d095709e0135e3f39。不一致即停止该部分并上报。原版与改版均用包外临时注入，不提交 WEB 源码或联调配置。",
+          "核对两套 WEB 的实点差异，补充 CHAT 可公开的宿主接入指导及复验步骤。只让 Ask MPANGO 和它的遮罩在入口上方，不改全局弹窗、隐藏入口或改 CHAT 默认层级。",
+          "只改原允许的 CHAT 路径。仅隔离回环、合成数据和离线选择器。禁止访问真实站点、ERP、模型、客户或外部服务，禁止向 WEB、ERP 写入、发布、部署、合并、调度变更。只交公开代码和脱敏结果，勿交真实记录、联系方式、私有路径或凭据。#2 暂缓，未授权 ERP 工作。"
+        ],
+        "LEE": [
+          "序号 25，保留前十九项。MJ 首轮基线 6a304e55682e990037cf051bc82525ae025df4b6，上轮 Lee df126a01a34477311a8b287cfc394c9d8d502cc1。只按已签名 WORK.target 接续。普通缺陷照旧退修，无 Codex-L 会签。",
+          "第 24 版 Windows 全量 135/136，tests/delivery/session.test.mjs 撤回知识后会员窗口不可见，单测复跑三次通过。另两次独立复现草稿丢失。会员打开窗口输入未发送的问题，在演练端已返回 /chat-verify 成功、CHAT 尚未消费的间隔内，用正常管理流程撤回知识，完成后放行校验。观察到会话 GET 503、换帧、窗口关闭，重开为空，未自动发送。保留原失败证据。",
+          "用不同的合成店铺与问题自行构造交错，独立核草稿全文、请求计数、窗口可见、来源和撤回后的回答。另验正常切店、退出、过期时无旧内容。核对原版反例和同一候选结果，报告边界，不承担额外权限专项。",
+          "#1 仅用公开 dfljeff01-commits/MPANGO-WEB 65f0834e292b6540b0629cce657d732e8f59062b 的一次性隔离副本与本轮最终 CHAT React hook。先核本单 dispatch 同提交 coordination/V5-WEB-1.json 原始字节 SHA256 c371c98aa62e2272802648c9859ec2c5b5e496f683c568f444ba5529a66cec3d。只作数据，限 src/components/Support.tsx 和 src/components/ui/dialog.tsx，按列出顺序用原始 Git blob 字节偏移插入 UTF-8，核前后 blob 与目标树 158cc1c70a017483ea9b061d095709e0135e3f39。不一致即停止该部分并上报。原版与改版均用包外临时注入，不提交 WEB 源码或联调配置。",
+          "独立重建 WEB 两个版本及自己的回环验证。不要复用 MJ 的运行状态或结果。用真实指针和键盘复验，不以 CSS 值或截图代替实际命中；报告两套树、CHAT 候选、各宽度及停服结果。",
+          "只改原允许的 CHAT 路径。仅隔离回环、合成数据和离线选择器。禁止访问真实站点、ERP、模型、客户或外部服务，禁止向 WEB、ERP 写入、发布、部署、合并、调度变更。只交公开代码和脱敏结果，勿交真实记录、联系方式、私有路径或凭据。#2 暂缓，未授权 ERP 工作。"
+        ],
+        "criteria": [
+          "同一已确认身份仅遇知识撤回时，连续三次受控交错，窗口与未发送草稿原文保留，零自动提交。重问不再引用撤回内容。身份变化、失效、不可确认、停用、退出或切换时清空旧状态，不回落匿名、不串店，迟到请求不恢复旧内容。不得用无限重试、放宽身份判断、持久化或固定等待掩盖。",
+          "保留原英文 How do I view the last 30 days of orders?、别名与斯瓦希里语，核对来源、冲突和真实数据拒答。原 session 业务用例另跑三轮，回归慢响应转交、回访筛选、报表及移除后零新请求。保留断言、首轮及修订证据。",
+          "#1 原版与改版各在 1280×844、390×844、320×640 实点原重叠处，先复现入口抢点击，再验 Ask MPANGO 独占点击、英斯切换、输入、发送、关闭。关闭后一个入口，原访客人工回复在切换和刷新后仍在。三宽加 CHAT 停服时本地试用各成功一次，停服时宿主问答可用，恢复刷新仅一入口。保留普通弹窗默认行为。",
+          "MJ 在干净包用 node ./examples/v4/verify.mjs 跑原 136 项和全部新增，Lee 同版独立跑原 128 项及新增普通业务，既定 8 项单列。保留五份历史参照。另用 59abcd469dd4e205bae884c3b055b26f6762e512 原打包器建 V4 对照，两人各全新回退三次、恢复时分别注入空历史和错误历史，两种均须在原历史断言失败。C4 报实测、环境、首轮、复跑、遗漏。无法取到固定副本或证据不足报 BLOCKED。最后由 CTO Windows 终验。"
+        ]
       }
     ]
   },
@@ -611,7 +637,7 @@
   },
   "team": {
     "effectiveFrom": 21,
-    "scope": "第 24 版仅追加原英文问法与连续转交修订单。保留原十八项、回执和分工。仅限离线演练，不添加例行会签。",
+    "scope": "第 25 版仅追加会员连续性修复和官网公开副本配对复验。ERP 实施暂缓。保留前十九项，原分工不变。",
     "routineCoSign": false,
     "MJ": "开发负责人。自主组织已签发的批次，实施、自测、打包，保留首轮及修订结果。普通退修按原流程接续。",
     "LEE": "独立验收负责人。以相同候选和独立场景决定 PASS 或 FAIL。常规 PASS 直接推进下一项，不需要 Codex-L 报告、提交号、身份确认或会签。",
@@ -700,5 +726,39 @@
       "staleExportCasesPerRun": 8
     },
     "observation": "原英文主问题有唯一已发布记录，实际被意图判断拦截。暂缓转交响应时，仍启用的下一项点击被忽略。保留旧回执和首次失败。"
+  },
+  "review25": {
+    "candidate": "6a304e55682e990037cf051bc82525ae025df4b6",
+    "tree": "ead01d7afe8b5e826233f5471ee6272c672ee19a",
+    "previous": "df126a01a34477311a8b287cfc394c9d8d502cc1",
+    "verdict": "REPAIR_REQUESTED",
+    "stage": "v5-continuity",
+    "windows": {
+      "suite": {
+        "pass": 135,
+        "total": 136,
+        "skipped": 0
+      },
+      "wordingReruns": 3,
+      "rollbackPassed": 3,
+      "historyNegativeRejected": 2,
+      "siteMoveSeparatePasses": 3,
+      "controlledDraftLoss": 2,
+      "autoSends": 0
+    },
+    "web": {
+      "issue": 1,
+      "base": "65f0834e292b6540b0629cce657d732e8f59062b",
+      "resultTree": "158cc1c70a017483ea9b061d095709e0135e3f39",
+      "recipeSha256": "c371c98aa62e2272802648c9859ec2c5b5e496f683c568f444ba5529a66cec3d",
+      "localWidthsPassed": 3,
+      "localTrialWrites": 4,
+      "status": "AWAITING_INDEPENDENT_REVIEW"
+    },
+    "erp": {
+      "issue": 2,
+      "decision": "DIRECTION_ACCEPTED_IMPLEMENTATION_DEFERRED",
+      "dependencies": "先完成会员连续性与隔离终验，再由 ERP 负责人确认授权、冻结版本、隔离副本和分工，另行签发。不得自动启动。"
+    }
   }
 }

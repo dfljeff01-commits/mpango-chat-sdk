@@ -1,0 +1,82 @@
+{
+  "publicSource": "dfljeff01-commits/MPANGO-WEB",
+  "base": "65f0834e292b6540b0629cce657d732e8f59062b",
+  "resultTree": "158cc1c70a017483ea9b061d095709e0135e3f39",
+  "format": "Splice raw Git blob bytes at zero-based offsets in listed (descending) order. Remove count bytes and insert the UTF-8 string. Verify both blob IDs. No commands.",
+  "edits": [
+    {
+      "path": "src/components/Support.tsx",
+      "before": "481a6d71d34b80acea1ec36408f8e3624fdcc06f",
+      "after": "a88ff7d53890e7f72c57706fbfe9fbddb9fa0f9b",
+      "ops": [
+        {
+          "at": 6842,
+          "remove": 0,
+          "insert": "\n      "
+        },
+        {
+          "at": 6840,
+          "remove": 0,
+          "insert": "  "
+        },
+        {
+          "at": 6759,
+          "remove": 0,
+          "insert": "  "
+        },
+        {
+          "at": 6737,
+          "remove": 0,
+          "insert": "  "
+        },
+        {
+          "at": 6697,
+          "remove": 0,
+          "insert": "  "
+        },
+        {
+          "at": 6668,
+          "remove": 0,
+          "insert": "\n       "
+        },
+        {
+          "at": 6444,
+          "remove": 0,
+          "insert": "z-[2147483002] "
+        },
+        {
+          "at": 6432,
+          "remove": 0,
+          "insert": "\n        overlayClassName=\"z-[2147483001]\"\n       "
+        },
+        {
+          "at": 6418,
+          "remove": 0,
+          "insert": "{/* Keep the launcher mounted under this modal, including its backdrop. */}\n      "
+        }
+      ]
+    },
+    {
+      "path": "src/components/ui/dialog.tsx",
+      "before": "c23630eb841533af4030574e54106f0fdf0fc677",
+      "after": "0ef4f1f149ba7ac525a222e21ae7aeeb47e1f82d",
+      "ops": [
+        {
+          "at": 1096,
+          "remove": 0,
+          "insert": " className={overlayClassName}"
+        },
+        {
+          "at": 1019,
+          "remove": 0,
+          "insert": "lassName, overlayC"
+        },
+        {
+          "at": 1012,
+          "remove": 0,
+          "insert": " & { overlayClassName?: string }"
+        }
+      ]
+    }
+  ]
+}
