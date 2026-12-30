@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "sequence": 25,
+  "sequence": 26,
   "repository": "dfljeff01-commits/mpango-chat-sdk",
   "jobs": [
     {
@@ -637,7 +637,7 @@
   },
   "team": {
     "effectiveFrom": 21,
-    "scope": "第 25 版仅追加会员连续性修复和官网公开副本配对复验。ERP 实施暂缓。保留前十九项，原分工不变。",
+    "scope": "第 26 版归档 V5 本地合成演练。保留 20 项历史，MJ 和 Lee 完成本批，Codex-L 无会签。无新任务。官网宿主交付与 ERP 接入另行决定。",
     "routineCoSign": false,
     "MJ": "开发负责人。自主组织已签发的批次，实施、自测、打包，保留首轮及修订结果。普通退修按原流程接续。",
     "LEE": "独立验收负责人。以相同候选和独立场景决定 PASS 或 FAIL。常规 PASS 直接推进下一项，不需要 Codex-L 报告、提交号、身份确认或会签。",
@@ -760,5 +760,34 @@
       "decision": "DIRECTION_ACCEPTED_IMPLEMENTATION_DEFERRED",
       "dependencies": "先完成会员连续性与隔离终验，再由 ERP 负责人确认授权、冻结版本、隔离副本和分工，另行签发。不得自动启动。"
     }
+  },
+  "review26": {
+    "verdict": "LOCAL_REHEARSAL_ACCEPTED",
+    "candidate": "91ea1636f5596f5122ae43e34f700743b3e17e9a",
+    "receipt": "e69b77b3e27a5e2a08cb8e1abab6665d2e4ac9c5",
+    "tree": "ef7fb68c18e272292d6e041359092e6f901b701b",
+    "dispatch": "0327f9e5f1ce3be8630a6d5280c2a3b514b568d2",
+    "stageCount": 20,
+    "orders": 0,
+    "document": "V5-HANDOVER.md",
+    "documentSha256": "9a368ad6d9bb344088434fd4a9e85c0e260efcd968be416c99c17f58c0993803",
+    "windows": {
+      "fullPassed": 140,
+      "total": 140,
+      "skipped": 0,
+      "suiteSha256": "ad7ae500271f649ea9471835bc40581de35ae95674b6256b716283c7d52643e6",
+      "rollback": 3,
+      "historyNegativeRejected": 2,
+      "controlledWithdrawal": 3,
+      "webOriginalReproduced": 3,
+      "webFixedPassed": 3,
+      "webTrials": 4
+    },
+    "handover": {
+      "chatFiles": 126,
+      "zipSha256": "1c916b116bc0a593c67ac7108cf5f7e2511a4942e540b4ea1797fb53c21f0541",
+      "manifestSha256": "33af2644e132ea44f5e0ff29f9ba8f4de5e5e3c77a065a08b25147db646f1776"
+    },
+    "notes": "Lee 会员专项另跑首轮 18/19，原样再验三轮通过。保留历史异常。仅本机合成演练。官网配对验证完成，宿主交付未发布。ERP 实施未派单。"
   }
 }
