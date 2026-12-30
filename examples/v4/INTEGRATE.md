@@ -44,3 +44,26 @@ dock if the host has those controls. Test three actions with real input:
 click the original Save while loading, click it again after closing chat,
 and open chat again. Make sure a loading completion does not take focus from
 an active input. Keep the original support fallback.
+
+**An exclusive host modal.** Keep the React hook mounted with the same script
+URL while opening an ordinary host support dialog. The CHAT launcher is
+deliberately at z-index 2147483000; a host dialog needing exclusive mouse and
+keyboard interaction must place its own backdrop and content above this layer
+in the same root stacking context (for example 2147483001 and 2147483002).
+Apply that override only to the host's exclusive support dialog instance:
+keep the shared dialog component's default layering and other dialogs'
+behavior. Do not globally change CHAT's default layer, hide its launcher,
+destroy the widget, or switch its docking to work around overlapping controls.
+
+For a local host integration regression, first click the original overlap
+coordinate with the ordinary dialog open and observe which surface receives
+the click. Repeat with the instance-specific layering at 1280×844, 390×844,
+and 320×640. Confirm only the host modal responds, its input, send, language
+switch and close work, and after closing there is exactly one CHAT entry.
+Check an existing synthetic visitor's human reply before/after the dialog,
+language switch and page refresh, and that the normal host form submits once
+at each width. Stop the local CHAT service and verify the host modal and form
+still work; restart CHAT and refresh to confirm exactly one entry. Also
+check an unrelated ordinary dialog keeps its original default layering.
+This is a local compatibility check, not a host deployment or production
+identity integration.

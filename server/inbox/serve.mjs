@@ -124,24 +124,49 @@ async function body(req,max=4096) {
 }
 const apiError = (res, code, error) => json(res,code,{error});
 const memberSlug=value=>typeof value==='string'&&/^[a-z][a-z0-9_-]{0,47}$/.test(value);
-async function memberIdentity(req, row) {
-  const ticket=req.headers.authorization?.match(/^HostSession ([a-f0-9-]{36})$/)?.[1];
-  if(!ticket||!row?.memberOrigin)return {status:401};
-  if(row.managed&&!row.enabled)return {status:410};
-  try {
-    const response=await fetch(row.memberOrigin+'/chat-verify',{
-      method:'POST', redirect:'error', headers:{Authorization:'HostSession '+ticket,
-        'Content-Type':'application/json'}, body:JSON.stringify({app:row.id}), signal:AbortSignal.timeout(850)
-    });
-    if(response.status===401)return {status:401};
-    if(!response.ok)return {status:503};
-    const identity=await response.json();
-    if(identity?.app!==row.id||identity.org!==row.org||!memberSlug(identity.member))return {status:401};
-    // A response from an earlier managed configuration cannot finish the operation.
-    if(row.managed&&apps.get(row.id)!==row)return {status:503};
-    return {member:identity.member};
-  }catch{return {status:503};}
+// A managed knowledge update replaces the application object, even when
+// its member authority did not change. Recheck only the same active authority;
+// never accept a successful response tied to a replaced registration.
+function memberAuthorityStatus(initial,current,parent){
+  if(!current?.memberOrigin||current.id!==initial?.id||current.org!==initial.org||
+    current.memberOrigin!==initial.memberOrigin||Boolean(current.managed)!==Boolean(initial.managed)||
+    !current.parents.includes(parent))return 401;
+  if(!current.enabled)return 410;
+  // A disable/re-enable or origin change is an explicit revocation boundary.
+  if((current.autoReplyGate??0)!==(initial.autoReplyGate??0))return 503;
+  return 0;
 }
+async function memberIdentity(req, initial, parent) {
+  const ticket=req.headers.authorization?.match(/^HostSession ([a-f0-9-]{36})$/)?.[1];
+  if(!ticket||!initial?.memberOrigin)return {status:401};
+  let confirmed;
+  // At most one fresh verification of a replaced, still-authorized row.
+  // Match the member again and reject persistent configuration churn.
+  for(let attempt=0;attempt<2;attempt++){
+    const row=apps.get(initial.id);
+    const status=memberAuthorityStatus(initial,row,parent);
+    if(status)return {status};
+    try {
+      const response=await fetch(row.memberOrigin+'/chat-verify',{
+        method:'POST', redirect:'error', headers:{Authorization:'HostSession '+ticket,
+          'Content-Type':'application/json'}, body:JSON.stringify({app:row.id}), signal:AbortSignal.timeout(850)
+      });
+      if(response.status===401)return {status:401};
+      if(!response.ok)return {status:503};
+      const identity=await response.json();
+      if(identity?.app!==row.id||identity.org!==row.org||!memberSlug(identity.member)||
+        (confirmed!==undefined&&confirmed!==identity.member))return {status:401};
+      confirmed=identity.member;
+      const latest=apps.get(row.id);
+      const latestStatus=memberAuthorityStatus(initial,latest,parent);
+      if(latestStatus)return {status:latestStatus};
+      if(latest===row)return {member:confirmed,row};
+    }catch{return {status:503};}
+  }
+  return {status:503};
+}
+const memberSnapshotCurrent=identity=>identity.row&&apps.get(identity.row.id)===identity.row;
+
 const guestIdFormat=/^[a-f0-9-]{36}$/;
 async function guestIdentity(req,row){
   const ticket=req.headers['x-mpango-guest'];
@@ -199,11 +224,14 @@ return createServer(async (req,res) => {
       return json(res,200,{enabled:Boolean(row?.enabled&&row.parents.includes(parent))});
     }
     if((method==='POST'&&path==='/api/member')||(method==='GET'&&path==='/api/member-state')){
-      const data=method==='POST'?await body(req):Object.fromEntries(url.searchParams), row=apps.get(data?.app);
+      const data=method==='POST'?await body(req):Object.fromEntries(url.searchParams);
+      let row=apps.get(data?.app);
       if(!row?.memberOrigin||!row.parents.includes(data.parent))return memberError(res,401);
       if(!row.enabled)return apiError(res,410,'Application unavailable');
-      const identity=await memberIdentity(req,row);
+      const identity=await memberIdentity(req,row,data.parent);
       if(identity.status)return memberError(res,identity.status);
+      if(!memberSnapshotCurrent(identity))return memberError(res,503);
+      row=identity.row;
       if(method==='GET')return json(res,200,{enabled:true});
       let chat=Object.values(state.conversations).find(c=>
         c.app===row.id&&c.org===row.org&&c.member===identity.member&&!c.closed&&!formerSite(c,row));
@@ -344,14 +372,17 @@ async function dispatch(req,res,path,data,assistantOptions) {
   const match=/^\/api\/conversation\/([a-f0-9-]{36})(?:\/(take|seen|message|transfer|close|knowledge|human|trial|follow-up|trial-archive|feedback|callback))?$/.exec(path);
   if (!match) return apiError(res,404,'Not found');
   const [,id,action]=match;
-  const chat=lookup(state.conversations,id);
+  let chat=lookup(state.conversations,id);
   if(!account){
     if(chat?.member){
       const row=apps.get(chat.app);
       if(formerSite(chat,row))return memberError(res,401);
-      const identity=await memberIdentity(req,row);
+      const identity=await memberIdentity(req,row,chat.parent);
       if(identity.status)return memberError(res,identity.status);
-      if(row.org!==chat.org||identity.member!==chat.member)return memberError(res,401);
+      if(!memberSnapshotCurrent(identity))return memberError(res,503);
+      if(identity.row.org!==chat.org||identity.member!==chat.member)return memberError(res,401);
+      chat=lookup(state.conversations,id);
+      if(!chat||chat.org!==identity.row.org||chat.member!==identity.member||formerSite(chat,identity.row))return memberError(res,401);
     }else{
       if(guestId!==id)return apiError(res,401,'Not a conversation member');
       const row=apps.get(chat?.app);
@@ -382,10 +413,11 @@ async function dispatch(req,res,path,data,assistantOptions) {
       !summary||summary.length>240||!validContact)return apiError(res,400,'Review and confirm callback details');
     // No write before consent and a fresh host identity. Never pass these
     // contact fields to a selector or include them in an inbox snapshot.
-    const identity=await memberIdentity(req,row);
-    if(identity.status||identity.member!==chat.member||apps.get(chat.app)!==row)return memberError(res,identity.status??401);
+    const identity=await memberIdentity(req,row,chat.parent);
+    if(identity.status||identity.member!==chat.member)return memberError(res,identity.status??401);
+    if(!memberSnapshotCurrent(identity))return memberError(res,503);
     const current=lookup(state.conversations,id);
-    if(!current||current.member!==identity.member||current.org!==row.org||!appActive(current)||!apps.get(chat.app)?.assistant)
+    if(!current||current.member!==identity.member||current.org!==identity.row.org||!appActive(current)||!identity.row.assistant)
       return apiError(res,409,'Callback unavailable');
     const entries=current.callbacks??[];
     const prior=entries.find(r=>r.requestId===requestId);
@@ -561,8 +593,9 @@ async function dispatch(req,res,path,data,assistantOptions) {
       if(!account&&chat.member&&apps.get(chat.app)?.managed){
         const row=apps.get(chat.app);
         if(formerSite(chat,row))return memberError(res,401);
-        const identity=await memberIdentity(req,row);
-        if(identity.status||row.org!==chat.org||identity.member!==chat.member)return memberError(res,identity.status??401);
+        const identity=await memberIdentity(req,row,chat.parent);
+        if(identity.status||identity.row.org!==chat.org||identity.member!==chat.member)return memberError(res,identity.status??401);
+        if(!memberSnapshotCurrent(identity))return memberError(res,503);
       }
       const active=lookup(state.conversations,id);
       if(!active)return apiError(res,409,'Conversation ended');
@@ -601,13 +634,13 @@ async function dispatch(req,res,path,data,assistantOptions) {
           ? {kind:'fallback',text:memberGuidance[intent==='data'?'data':'clarify'][language]}
           : await decideReply(matches,{...assistantOptions,minimal:Boolean(active.member)});
         const latestApp=apps.get(active.app);
-        const verified=active.member?await memberIdentity(req,latestApp):null;
+        const verified=active.member?await memberIdentity(req,latestApp,active.parent):null;
         const allowed=active.member?
-          verified.member===active.member&&latestApp?.org===active.org:
+          verified.member===active.member&&verified.row?.org===active.org&&memberSnapshotCurrent(verified):
           (!active.guestScope||(await guestIdentity(req,latestApp)).scope===active.guestScope)&&
             lookup(state.guests,token)===id;
         const current=lookup(state.conversations,id);
-        if(allowed&&current&&(!active.member||current.member===active.member&&apps.get(active.app)===latestApp)&&reception(current)==='assistant'&&
+        if(allowed&&current&&(!active.member||current.member===active.member&&apps.get(active.app)===verified.row)&&reception(current)==='assistant'&&
           (!registration.managed||(apps.get(active.app)?.autoReplyGate??0)===gate)){
           // Reopen the catalog immediately before the synchronous commit.
           // Compare the evidence for this same question, scope and language.

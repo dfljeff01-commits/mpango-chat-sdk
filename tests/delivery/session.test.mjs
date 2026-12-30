@@ -310,10 +310,10 @@ test('managed account help: new merchant, separate member and guest work, restar
   assert(!JSON.stringify(saved).includes('unsent draft'));
 });
 
-async function selfHelpFixture(t,{held=false,newShop}={}){
+async function selfHelpFixture(t,{held=false,newShop,verifyHeld=false}={}){
   const temp=await mkdtemp(join(tmpdir(),'member-self-help-')),file=join(temp,'state.json');
   const config=fileURLToPath(new URL('examples/session/apps.json',root));
-  const runner=join(temp,'inference.mjs'), gate=join(temp,'infer');
+  const runner=join(temp,'inference.mjs'), gate=join(temp,'infer'), verifyGate=join(temp,'verify');
   if(held)await writeFile(runner,[
     "import {writeFile,access} from 'node:fs/promises';",
     "import {setTimeout as wait} from 'node:timers/promises';",
@@ -324,11 +324,29 @@ async function selfHelpFixture(t,{held=false,newShop}={}){
     "try{await access(gate+'.release');break;}catch{await wait(30,null,{signal});}",
     "}return candidates[0]?.id;}finally{await writeFile(gate+'.ended','1');}}});"
   ].join('\n'));
-  const startSupport=()=>start(t,root,held?runner:'server/inbox/serve.mjs',[],service+'/setup',{
+  if(verifyHeld)await writeFile(runner,[
+    "import {readFile,writeFile,rename,access,appendFile} from 'node:fs/promises';",
+    "import {setTimeout as wait} from 'node:timers/promises';",
+    "import {startInbox} from "+JSON.stringify(new URL('server/inbox/serve.mjs',root).href)+";",
+    "const gate="+JSON.stringify(verifyGate)+", original=globalThis.fetch;",
+    "globalThis.fetch=async(input,init)=>{",
+    "const verify=typeof input==='string'&&input.endsWith('/chat-verify');let response;",
+    "try{response=await original(input,init);}catch(err){if(verify)await appendFile(gate+'.events','unavailable\\n');throw err;}",
+    "if(!verify)return response;await appendFile(gate+'.events',String(response.status)+'\\n');",
+    "if(response.status!==200)return response;",
+    "let tag;try{tag=await readFile(gate+'.arm','utf8');await rename(gate+'.arm',gate+'.claimed-'+tag);}catch{return response;}",
+    "const raw=await response.text();await writeFile(gate+'.ready-'+tag,'200');",
+    "const until=performance.now()+2200;let released=false;while(performance.now()<until){",
+    "try{await access(gate+'.release-'+tag);released=true;break;}catch{await wait(15);}}",
+    "if(!released)throw Error('Test verification gate was never released');",
+    "await writeFile(gate+'.returned-'+tag,'1');return new Response(raw,{status:200,headers:response.headers});};",
+    "startInbox();"
+  ].join('\n'));
+  const startSupport=()=>start(t,root,held||verifyHeld?runner:'server/inbox/serve.mjs',[],service+'/setup',{
     CHAT_APPS_FILE:config,CHAT_STATE_FILE:file,CHAT_SETUP:'1',...(newShop?{CHAT_ONBOARD:'1'}:{})
   });
   let support=await startSupport();
-  await start(t,root,'examples/session/serve.mjs',[],saas,{
+  const site=await start(t,root,'examples/session/serve.mjs',[],saas,{
     CHAT_APPS_FILE:config,SESSION_MANAGED_SHOP:newShop?newShop+':'+newShop+'_help:en':'alder:alder_help:en',SESSION_SECOND_SHOP:'willow:willow_help:en'
   });
   const browser=await launch();
@@ -371,7 +389,7 @@ async function selfHelpFixture(t,{held=false,newShop}={}){
     await card.getByRole('button',{name:'Publish knowledge draft'}).and(card.locator(':enabled')).waitFor();
     return {p,card,enable,publish:card.getByRole('button',{name:'Publish knowledge draft'})};
   }
-  return {browser,shop,disk,gate,stopSupport:()=>stop(support.p),restart:async()=>{await stop(support.p);support=await startSupport();}};
+  return {browser,shop,disk,gate,verifyGate,stopHost:()=>stop(site.p),stopSupport:()=>stop(support.p),restart:async()=>{await stop(support.p);support=await startSupport();}};
 }
 test('V5 member self-help: opt-in, bilingual sourced replies, no waiting item, restore manual and isolate shops',async t=>{
   const h=await selfHelpFixture(t);
@@ -956,4 +974,130 @@ test('V5 wording: exact published period question and aliases preserve bilingual
   await p.bringToFront();await f.locator('#language').selectOption('en');
   await ask(p,f,en);
   await f.locator('[data-speaker=assistant]').last().getByText('I don’t have a reliable answer. You can keep asking questions.',{exact:true}).waitFor();
+});
+
+
+test('V5 member continuity: a held successful identity check crossing knowledge withdrawal preserves the open unsent draft',async t=>{
+  const h=await selfHelpFixture(t,{verifyHeld:true});
+  const a=await h.shop('alder','Published fictional steps for the order screen.');
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas+'?view=react');await identity(p,linden);
+  const f=await open(p), q='Where are my orders?', answer='Published fictional steps for the order screen.';
+  const history=async()=>conversations(await h.disk()).find(c=>c.app==='alder_help'&&c.member==='lee');
+  const ready=tag=>wait(async()=>(await readFile(h.verifyGate+'.ready-'+tag,'utf8').catch(()=>''))==='200','Actual host verification did not return success');
+  let autoPosts=0;
+  p.on('request',r=>{if(r.url().startsWith(service+'/api/conversation/')&&r.url().endsWith('/message')&&r.method()==='POST')autoPosts++;});
+  for(let i=1;i<=3;i++){
+    await ask(p,f,q);await read(f,answer);
+    await wait(async()=>Boolean((await history())?.messages.at(-1)?.displayed),'Initial published response was not displayed');
+    const prior=await history(), sent=autoPosts, frame=p.frames().find(x=>x.url().includes('/v1/frame.html'));
+    const draft='Unsent fictional draft '+i+' – preserve exactly.';
+    await f.locator('#message').fill(draft);
+    await p.bringToFront();await writeFile(h.verifyGate+'.arm',String(i));
+    await ready(i);
+    const response=p.waitForResponse(r=>r.url()===service+'/api/conversation/'+prior.id&&r.request().method()==='GET');
+    try{
+      await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).click();
+      await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor({state:'hidden'});
+      await p.bringToFront();
+    }finally{await writeFile(h.verifyGate+'.release-'+i,'1');}
+    const status=(await response).status();
+    if(status===503){
+      await wait(()=>!p.frames().includes(frame),'Old frame was not disposed on 503');
+      const reopened=await open(p);
+      assert.equal(await reopened.locator('#message').inputValue(),'');
+      assert.equal(autoPosts,sent);
+      console.log('Baseline observation: 503; old member frame detached; reopening loses unsent draft, no auto-submit.');
+    }
+    assert.equal(status,200,'Valid unchanged identity must not fail on a knowledge-only revision');
+    await f.getByText(answer,{exact:true}).waitFor({state:'detached'});
+    assert.equal(p.frames().find(x=>x.url().includes('/v1/frame.html')),frame,'Original member frame must remain');
+    assert(await f.locator('#chat').isVisible());
+    assert.equal(await f.locator('#message').inputValue(),draft);
+    assert.equal(autoPosts,sent);
+    assert.deepEqual((await history()).messages,prior.messages);
+    assert(!JSON.stringify(await h.disk()).includes(draft));
+    await ask(p,f,q);
+    await wait(async()=>{const current=await history();const last=current.messages.at(-1);return last?.role==='assistant'&&last.replyTo===current.messages.at(-2)?.id&&last.kind==='fallback'&&last.text==='I don’t have a reliable answer. You can keep asking questions.';},'New fallback was not recorded for the latest question');
+    await f.locator('[data-speaker=assistant]').last().getByText('I don’t have a reliable answer. You can keep asking questions.',{exact:true}).waitFor();
+    assert.equal(await f.getByText(answer,{exact:true}).count(),0);
+    if(i!==3){
+      await a.card.getByRole('button',{name:'Restore knowledge version 1'}).click();
+      await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+    }
+  }
+  // A real sign-out must still dispose the old frame and its unsent draft.
+  await f.locator('#message').fill('Do not carry this draft on sign-out.');
+  await identity(p,'Signed out');
+  await p.locator('mpango-chat-host iframe').waitFor({state:'detached'});
+  await identity(p,river);
+  const next=await open(p);await noOtherLane(next);
+  assert(!JSON.stringify(await h.disk()).includes('Do not carry this draft'));
+});
+
+
+test('V5 member continuity: disable across a held successful check clears local member state without auto-submit',async t=>{
+  const h=await selfHelpFixture(t,{verifyHeld:true}), a=await h.shop('alder','Published steps before disabling.');
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);const f=await open(p);
+  const history=async()=>conversations(await h.disk()).find(c=>c.app==='alder_help'&&c.member==='lee');
+  await ask(p,f,'Where are my orders?');await read(f,'Published steps before disabling.');
+  await wait(async()=>Boolean((await history())?.messages.at(-1)?.displayed),'Initial reply not displayed');
+  const prior=await history(), draft='Unsent draft must disappear on disable.';
+  let posts=0;p.on('request',r=>{if(r.url().startsWith(service+'/api/conversation/')&&r.url().endsWith('/message')&&r.method()==='POST')posts++;});
+  await f.locator('#message').fill(draft);
+  await p.bringToFront();await writeFile(h.verifyGate+'.arm','disable');
+  await wait(async()=>(await readFile(h.verifyGate+'.ready-disable','utf8').catch(()=>''))==='200','Actual host verification did not return success');
+  const response=p.waitForResponse(r=>r.url()===service+'/api/conversation/'+prior.id&&r.request().method()==='GET');
+  try{
+    await a.card.getByRole('button',{name:'Disable application',exact:true}).click();
+    await a.card.getByRole('button',{name:'Enable application',exact:true}).waitFor();
+    await p.bringToFront();
+  }finally{await writeFile(h.verifyGate+'.release-disable','1');}
+  assert.equal((await response).status(),410);
+  await f.getByText('Chat is unavailable for this application.',{exact:true}).waitFor();
+  assert.equal(await f.locator('#message').inputValue(),'');
+  assert.deepEqual(await transcript(f),[]);
+  assert.equal(posts,0);assert(!JSON.stringify(await h.disk()).includes(draft));
+  await a.card.getByRole('button',{name:'Enable application',exact:true}).click();
+  await a.card.getByRole('button',{name:'Disable application',exact:true}).waitFor();
+  await p.bringToFront();await f.locator('#compose').waitFor();
+  assert.equal(await f.locator('#message').inputValue(),'');
+  assert.equal(posts,0);
+  assert.equal((await history()).member,'lee');
+  assert.equal(conversations(await h.disk()).filter(c=>c.app==='alder_help').length,1);
+});
+
+
+for(const mode of ['expired','offline'])test('V5 member continuity: a held successful check cannot bypass '+mode+' host authority after knowledge changes',async t=>{
+  const h=await selfHelpFixture(t,{verifyHeld:true}), a=await h.shop('alder','Previously published fictional steps.');
+  await a.publish.click();await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor();
+  await a.enable.click();await a.card.getByRole('button',{name:'Disable signed-in self-help'}).waitFor();
+  const p=await page(h.browser,saas);await identity(p,linden);const f=await open(p);
+  const history=async()=>conversations(await h.disk()).find(c=>c.app==='alder_help'&&c.member==='lee');
+  await ask(p,f,'Where are my orders?');await read(f,'Previously published fictional steps.');
+  await wait(async()=>Boolean((await history())?.messages.at(-1)?.displayed),'Initial reply not displayed');
+  const prior=await history(), draft='Do not carry this unsent draft after '+mode+'.';
+  let posts=0;p.on('request',r=>{if(r.url().startsWith(service+'/api/conversation/')&&r.url().endsWith('/message')&&r.method()==='POST')posts++;});
+  await f.locator('#message').fill(draft);
+  const oldFrame=p.frames().find(x=>x.url().includes('/v1/frame.html'));
+  await p.bringToFront();await writeFile(h.verifyGate+'.arm',mode);
+  await wait(async()=>(await readFile(h.verifyGate+'.ready-'+mode,'utf8').catch(()=>''))==='200','Actual host verification did not return success');
+  try{
+    await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).click();
+    await a.card.getByRole('button',{name:'Withdraw knowledge entry'}).waitFor({state:'hidden'});
+    await p.bringToFront();
+    if(mode==='expired')await p.getByRole('button',{name:'Simulate session expiry'}).click();
+    else await h.stopHost();
+    await wait(()=>!p.frames().includes(oldFrame),'Old member frame not disposed by host revocation');
+  }finally{await writeFile(h.verifyGate+'.release-'+mode,'1');}
+  const expected=mode==='expired'?'401':'unavailable';
+  await wait(async()=>(await readFile(h.verifyGate+'.events','utf8')).split('\n').includes(expected),'Fresh host verification did not reject the expired or unavailable authority');
+  assert(!p.frames().includes(oldFrame));
+  assert.equal(posts,0);
+  assert.deepEqual((await history()).messages,prior.messages);
+  assert(!JSON.stringify(await h.disk()).includes(draft));
+  if(mode==='expired'){await identity(p,river);const next=await open(p);await noOtherLane(next);}
 });

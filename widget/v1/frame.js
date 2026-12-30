@@ -77,8 +77,10 @@
   function availability(enabled){
     if(paused===!enabled)return;
     paused=!enabled;
-    if(paused)say(pausedKey);
-    else if(statusKey===pausedKey)say("");
+    if(paused){
+      if(member)forget();
+      say(pausedKey);
+    }else if(statusKey===pausedKey)say("");
     presentation();
     if(initialized)post("availability");
   }
@@ -458,6 +460,7 @@
       const {messages}=snapshot;
       if (prior!==session || lifetime.signal.aborted || dialog.hidden || document.hidden) return;
       availability(snapshot.appDisabled!==true);
+      if(member&&snapshot.appDisabled===true)return;
       if(callbackEnabled!==(snapshot.callbackEnabled===true)){
         callbackEnabled=snapshot.callbackEnabled===true;
         if(!callbackEnabled){clearCallback();callbackReceipts=[];}
